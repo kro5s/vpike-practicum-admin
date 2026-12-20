@@ -1,0 +1,150 @@
+.modal {
+  width: 600px;
+  max-width: calc(100% - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: #fff;
+  overscroll-behavior: contain;
+}
+.modal::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+.modal form {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  padding: 36px;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.header h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 36px;
+}
+.close {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #646265;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fields input,
+.fields textarea,
+.fields select {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 15px;
+  border: 1px solid #eef0f3;
+  border-radius: 20px;
+  background: #f7f9fb;
+  color: #000;
+  line-height: 22px;
+}
+.fields select {
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("../../../../assets/icons/icon-02.svg");
+  background-position: right 16px center;
+  background-repeat: no-repeat;
+}
+.fields select:invalid,
+.fields input::placeholder,
+.fields textarea::placeholder {
+  color: #646265;
+  opacity: 1;
+}
+.fields input[type="search"] {
+  background: #f7f9fb url("../../../../assets/icons/student-search.svg")
+    no-repeat 16px center;
+  padding-left: 37px;
+}
+.fields textarea {
+  min-height: 112px;
+  resize: vertical;
+  field-sizing: content;
+}
+.fields .curators {
+  min-height: 46px;
+  padding-right: 42px;
+  resize: none;
+}
+.submit {
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #004a99;
+  color: #fff;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+@media (max-width: 600px) {
+  .modal form {
+    gap: 24px;
+    padding: 20px;
+  }
+}
+
+.picker {
+  display: grid;
+  position: relative;
+  gap: 8px;
+}
+.toggle {
+  position: absolute;
+  top: 30px;
+  right: 0;
+  width: 44px;
+  height: 46px;
+  background: transparent url("../../../../assets/icons/icon-02.svg") no-repeat
+    center;
+  border: none;
+  border-radius: 20px;
+  cursor: pointer;
+}
+.toggle[aria-expanded="true"] {
+  transform: rotate(180deg);
+}
+.options {
+  display: grid;
+  gap: 4px;
+}
+.options label {
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+  padding: 4px 12px;
+}
+.options input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: #004a99;
+}

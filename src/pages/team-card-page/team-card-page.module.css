@@ -1,0 +1,294 @@
+.titleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.titleLine span {
+  padding-block: 2px;
+  font-size: 12px;
+  line-height: 20px;
+}
+.titleLine + p {
+  line-height: 22px;
+  color: #646265;
+}
+.summary,
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 704fr) minmax(320px, 460fr);
+  gap: 32px;
+  align-items: start;
+}
+.overview {
+  grid-template-columns: minmax(0, 660fr) minmax(350px, 504fr);
+}
+.column {
+  display: grid;
+  min-width: 0;
+  gap: 32px;
+}
+.openMeeting {
+  padding: 4px 16px;
+  border-radius: 12px;
+  background: #59636e;
+  color: #fff;
+  text-decoration: none;
+}
+.roster {
+  margin-top: 32px;
+}
+.roster > div:first-child {
+  padding-block: 16px;
+}
+.compactRoster {
+  max-width: 1060px;
+}
+.scroll {
+  overflow: auto;
+  border-radius: 0 0 20px 20px;
+}
+.table {
+  width: 100%;
+  text-align: left;
+  border-spacing: 0;
+  table-layout: fixed;
+  min-width: 860px;
+}
+.table th,
+.table td {
+  padding: 16px 24px 16px 0;
+}
+.table tr > :first-child {
+  padding-left: 24px;
+}
+.table th {
+  color: #646265;
+  font-weight: 400;
+}
+.table td {
+  border-top: 1px solid #eef0f3;
+}
+.roster th:nth-child(1),
+.compactRoster th:nth-child(1) {
+  width: 308px;
+}
+.roster th:nth-child(2),
+.compactRoster th:nth-child(2) {
+  width: 114px;
+}
+.roster th:nth-child(3),
+.compactRoster th:nth-child(3) {
+  width: 184px;
+}
+.roster th:nth-child(5) {
+  width: 126px;
+}
+.practiceList {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  color: #646265;
+}
+.practiceList span {
+  padding: 2px 8px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px #646265;
+}
+div.projectHeading {
+  margin-bottom: 48px;
+}
+.tabs {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  margin-bottom: 32px;
+}
+.tabs a {
+  font-size: 16px;
+  line-height: 24px;
+  color: #646265;
+  text-decoration: none;
+  padding-bottom: 2px;
+  border-bottom: 1px solid transparent;
+  white-space: nowrap;
+}
+.tabs a[aria-current] {
+  color: #004a99;
+  border-color: currentColor;
+}
+@media (max-width: 1060px) {
+  .summary,
+  .overview {
+    grid-template-columns: 1fr;
+  }
+}
+.projectLink {
+  color: inherit;
+  text-decoration: none;
+}
+.projectLink:hover {
+  color: #004a99;
+  text-decoration: underline;
+}
+.continuing {
+  display: block;
+  width: fit-content;
+  padding: 4px 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 20px;
+  border-radius: 20px;
+  background: #cddfff;
+  color: #3360a2;
+}
+.filters {
+  max-width: 100%;
+  display: flex;
+  background: white;
+  border-radius: 12px;
+  padding: 2px;
+  gap: 2px;
+  overflow-x: auto;
+}
+.filters button {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  padding: 8px 12px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #646265;
+  border-radius: 12px;
+}
+.filters button[aria-pressed="true"] {
+  background: #004a99;
+  color: white;
+}
+.meetings {
+  max-width: 716px;
+}
+.meetings > div:first-child {
+  padding-block: 12px;
+}
+.meetings table {
+  min-width: 716px;
+}
+.meetings th:nth-child(1) {
+  width: 80px;
+}
+.meetings th:nth-child(2) {
+  width: 124px;
+}
+.meetings th:nth-child(3) {
+  width: 84px;
+}
+.meetings th:nth-child(5) {
+  width: 144px;
+}
+.completed {
+  background: #dbf6e7;
+  color: #235031;
+}
+.scheduled {
+  background: #e3f0ff;
+  color: #3360a2;
+}
+.canceled {
+  background: #ffe9e9;
+  color: #d02b20;
+}
+.inProgress {
+  background: #fde9c8;
+  color: #7d5517;
+}
+.tasks {
+  max-width: 1060px;
+}
+.tasks > div:first-child,
+.grades > div:first-child {
+  padding-block: 16px;
+}
+.tasks th:nth-child(1) {
+  width: 68px;
+}
+.tasks th:nth-child(3) {
+  width: 284px;
+}
+.tasks th:nth-child(4) {
+  width: 184px;
+}
+.tasks th:nth-child(5) {
+  width: 110px;
+}
+.tasks input {
+  width: 20px;
+  height: 20px;
+  display: block;
+  margin: 0;
+  accent-color: #004a99;
+}
+.grades th:nth-child(1) {
+  width: 308px;
+}
+.grades th:nth-child(2) {
+  width: 184px;
+}
+.grades th:nth-child(3) {
+  width: 114px;
+}
+.totals th:nth-child(1) {
+  width: 37.7%;
+}
+.totals th:nth-child(5) {
+  width: 144px;
+}
+.grades input,
+.artifacts input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid #eef0f3;
+}
+.artifacts {
+  max-width: 840px;
+}
+.artifacts form {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  align-items: center;
+  gap: 8px;
+}
+.artifacts input:first-child {
+  flex: 1 1 184px;
+}
+.artifacts input[type="url"] {
+  flex: 3 1 500px;
+}
+.artifacts form button {
+  height: 36px;
+  font-size: 12px;
+  padding-inline: 12px;
+}
+.artifacts dl > div {
+  padding-block: 16px;
+}
+.artifacts dl > div:first-child {
+  color: #646265;
+}
+.artifacts dl > div + div {
+  border-top: 1px solid #eef0f3;
+}
+@media (min-width: 611px) {
+  .artifacts dl > div {
+    grid-template-columns: 200px 1fr;
+  }
+}
+
+.grades select {
+  min-width: 81px;
+}

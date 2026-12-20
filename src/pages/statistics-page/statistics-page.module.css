@@ -1,0 +1,290 @@
+.main {
+  margin-left: 180px;
+  padding: 86px 32px 48px;
+  container: statistics / inline-size;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.main :is(h1, h2, h3, h4, ul, ol) {
+  margin: 0;
+}
+
+.main h1 {
+  color: #000;
+  font-size: 24px;
+  line-height: 36px;
+}
+
+.heading,
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: #646265;
+}
+
+.heading {
+  margin-bottom: 48px;
+}
+.heading h1 {
+  margin-bottom: 2px;
+}
+.toolbar {
+  margin: 32px 0 16px;
+}
+
+.period {
+  appearance: none;
+  border: 0;
+  border-radius: 12px;
+  padding: 10px 36px 10px 16px;
+  background: #004a99 url("../../assets/icons/chevron-down.svg") no-repeat right
+    16px center;
+  color: #fff;
+  font-weight: 500;
+  line-height: 18px;
+  min-width: 128px;
+  cursor: pointer;
+}
+
+.period option {
+  background: white;
+  color: #000;
+}
+
+.tableWrapper,
+.team,
+.metrics {
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #eef0f3;
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+
+.table :is(th, td) {
+  padding: 16px 0 16px 24px;
+  font-weight: 400;
+}
+
+.table thead th {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.table th:first-child {
+  width: 184px;
+}
+.table :is(th, td):nth-child(n + 3) {
+  width: 100px;
+  text-align: center;
+}
+
+.table :is(th, td):last-child {
+  width: 184px;
+  padding-right: 24px;
+}
+
+.table tbody :is(th, td),
+.project {
+  border-top: 1px solid #eef0f3;
+}
+
+.table ol {
+  padding-left: 21px;
+}
+
+.table a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.table a:is(:hover, :focus-visible) {
+  color: #004a99;
+  text-decoration: underline;
+}
+
+.details {
+  display: grid;
+  gap: 24px;
+  max-inline-size: 1000px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  list-style: none;
+  border-radius: 10px;
+  padding: 0;
+  line-height: 20px;
+}
+
+.metrics li {
+  padding: 12px;
+  color: #646265;
+}
+
+.metrics li + li {
+  box-shadow: -1px 0 #eef0f3;
+}
+
+.metrics strong {
+  display: block;
+  color: #000;
+  font:
+    500 18px/22px Inter,
+    Roboto,
+    sans-serif;
+}
+
+.panel {
+  background: #fff;
+  border-radius: 20px;
+}
+
+.panel h2 {
+  padding: 16px 24px;
+  border-radius: 20px 20px 0 0;
+  background: #e3f0ff;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.project {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(45%, 420px);
+  align-items: center;
+  gap: 48px;
+  padding: 16px 24px;
+}
+
+.project h3,
+.project h4 {
+  font: inherit;
+  font-weight: 500;
+  color: #000;
+}
+
+.project h3 {
+  font-weight: 400;
+}
+.project:first-of-type h3 {
+  font-weight: 500;
+}
+.teams {
+  display: grid;
+  gap: 12px;
+  color: #646265;
+}
+
+.team {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 16px;
+}
+
+.team h4 {
+  margin-bottom: 6px;
+}
+.team h4 span {
+  color: #646265;
+}
+
+.active,
+.inactive {
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #eef0f3;
+}
+
+.active {
+  color: #235031;
+  background: #dbf6e7;
+  box-shadow: inset 0 0 0 1px #c6f0c2;
+}
+
+@container statistics (width < 860px) {
+  .table,
+  .table tbody,
+  .table tr,
+  .table :is(th, td) {
+    display: block;
+  }
+  .table thead {
+    display: none;
+  }
+  .table tr {
+    padding: 16px;
+  }
+  .table tr + tr {
+    border-top: 1px solid #eef0f3;
+  }
+  .table tbody tr :is(th, td):nth-child(n) {
+    width: auto;
+    border: 0;
+    padding: 0;
+    text-align: left;
+  }
+  .table a {
+    font-weight: 500;
+    color: #004a99;
+  }
+  .table ol {
+    margin-block: 8px 12px;
+  }
+  .table tbody tr td[data-label]:nth-child(n) {
+    display: flex;
+    justify-content: space-between;
+  }
+  .table td[data-label]::before {
+    content: attr(data-label);
+    color: #646265;
+  }
+  .project {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+@container statistics (width < 560px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metrics li:nth-child(odd) {
+    box-shadow: none;
+  }
+  .metrics li:nth-child(n + 3) {
+    border-top: 1px solid #eef0f3;
+  }
+  .heading {
+    margin-bottom: 24px;
+  }
+  .toolbar {
+    gap: 8px;
+  }
+  .project,
+  .panel h2 {
+    padding-inline: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  .main {
+    margin-left: 68px;
+    padding: 82px 16px 32px;
+  }
+}

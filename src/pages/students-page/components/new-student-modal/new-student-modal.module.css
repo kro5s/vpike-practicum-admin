@@ -1,0 +1,77 @@
+dialog.modal {
+  width: 662px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 30px;
+}
+.fields label select {
+  min-height: 42px;
+  padding-block: 9px;
+}
+.matches {
+  margin-top: 20px;
+  outline: 1px solid #bd8234;
+  border-radius: 20px;
+  overflow: hidden;
+}
+.matches h3 {
+  margin: 0;
+  padding: 12px 24px;
+  background: #fde9c8;
+  color: #7d5517;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.matchHeader,
+.matchRow {
+  display: grid;
+  grid-template-columns: minmax(0, 180fr) minmax(0, 130fr) minmax(0, 90fr) 86px;
+  align-items: center;
+  gap: 24px;
+  padding: 8px 16px;
+  color: #646265;
+  overflow-wrap: anywhere;
+}
+.matchRow {
+  border-top: 1px solid #eef0f3;
+  color: #000;
+}
+.matchRow span:not(:first-child) {
+  font-size: 12px;
+  line-height: 20px;
+}
+.matchRow button {
+  min-height: 38px;
+  padding: 8px 12px;
+  outline: 1px solid #eef0f3;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+}
+.matchRow button:focus-visible {
+  outline: 2px solid #3360a2;
+}
+@media (max-width: 600px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .matches {
+    margin-top: 8px;
+  }
+  .matchHeader {
+    display: none;
+  }
+  .matchRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+  .matchRow button {
+    grid-column: 2;
+    grid-row: 1 / 4;
+  }
+}

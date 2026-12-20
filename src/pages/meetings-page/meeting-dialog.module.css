@@ -1,0 +1,103 @@
+.dialog {
+  width: min(740px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  margin: auto;
+  border: 0;
+  border-radius: 20px;
+}
+.dialog::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+.dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.dialog header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.dialog h2 {
+  margin: 0 auto 0 0;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.dialog button {
+  border: 0;
+  background: #004a99;
+  color: #fff;
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+}
+.dialog button[type="button"] {
+  background: #fff;
+  color: #004a99;
+}
+.dialog label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  color: #646265;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.dialog input,
+.dialog select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  border: 1px solid #e1e9f1;
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: #fff;
+  color: #000;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+}
+.dialog select {
+  appearance: none;
+  padding-right: 28px;
+  cursor: pointer;
+  background: url("../../assets/icons/icon-02.svg") no-repeat right 12px center;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(3, 160px) minmax(0, 1fr);
+  gap: 12px;
+}
+.fields input {
+  color: #646265;
+  padding-inline: 8px;
+}
+.fields select {
+  padding-left: 8px;
+  color: #235031;
+  font-size: 12px;
+}
+@media (max-width: 770px) {
+  .fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  }
+}
+@media (max-width: 540px) {
+  .dialog {
+    padding: 16px;
+  }
+  .dialog h2 {
+    width: 100%;
+    margin-bottom: 8px;
+  }
+}

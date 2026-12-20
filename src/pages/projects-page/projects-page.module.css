@@ -1,0 +1,292 @@
+.application {
+  min-height: 100vh;
+  background: #f7f9fb;
+}
+.main {
+  margin-left: 180px;
+  padding: 86px 32px 48px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 32px;
+  overflow-wrap: anywhere;
+}
+.heading h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 36px;
+}
+.heading p {
+  margin: 2px 0 0;
+  color: #6b7280;
+  line-height: 20px;
+}
+.createButton,
+.period {
+  display: inline-flex;
+  height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 12px;
+  background-color: #004a99;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.period {
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("../../assets/icons/chevron-down.svg");
+  background-repeat: no-repeat;
+  background-position: right 16px center;
+  field-sizing: content;
+  min-width: 128px;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.search,
+.select {
+  position: relative;
+  display: flex;
+  height: 38px;
+  align-items: center;
+  border-radius: 12px;
+  background: #fff;
+  max-width: 100%;
+}
+.search {
+  width: 280px;
+  height: 40px;
+  gap: 8px;
+  padding: 10px 16px;
+}
+.search img {
+  display: block;
+}
+.search input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+}
+.search:focus-within {
+  outline: 2px solid #3360a2;
+}
+.search input::placeholder {
+  color: #646265;
+  opacity: 1;
+}
+.select {
+  width: 252px;
+}
+.select:last-of-type {
+  width: 144px;
+}
+.select select {
+  width: 100%;
+  height: 100%;
+  appearance: none;
+  padding: 0 34px 0 16px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: #646265;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.select img {
+  position: absolute;
+  right: 16px;
+  pointer-events: none;
+}
+.reset {
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: #3360a2;
+  cursor: pointer;
+}
+.summary,
+.onlyMine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #646265;
+}
+.summary {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.onlyMine,
+.onlyMine input {
+  cursor: pointer;
+}
+.onlyMine input {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  background: white;
+  border: 1px solid #646265;
+  border-radius: 4px;
+}
+.onlyMine input:checked {
+  appearance: auto;
+  accent-color: #004a99;
+}
+.tableScroll {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 20px;
+  outline: 1px solid #eef0f3;
+  background: #fff;
+}
+.tableScroll:focus-visible {
+  outline: 2px solid #3360a2;
+}
+.table {
+  min-width: 960px;
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: left;
+  --gutter: 24px;
+}
+.table th,
+.table td {
+  padding: 16px var(--gutter) 16px 0;
+  overflow-wrap: anywhere;
+}
+.table tr > :first-child {
+  padding-left: 24px;
+}
+.table tr > :last-child {
+  padding-right: 24px;
+}
+.table td {
+  border-top: 1px solid #eef0f3;
+}
+.table th {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.table th:nth-child(2) {
+  width: 236px;
+}
+.table th:nth-child(3) {
+  width: 284px;
+}
+.table th:nth-child(4) {
+  width: 128px;
+}
+.table th:nth-child(5) {
+  width: 107px;
+}
+.table a {
+  color: inherit;
+  text-decoration: none;
+}
+.table a:hover {
+  color: #004a99;
+  text-decoration: underline;
+}
+.table ol {
+  margin: 0;
+  padding-left: 21px;
+}
+.teamsCount {
+  text-align: center;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 20px;
+  white-space: nowrap;
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 22px;
+}
+.active {
+  box-shadow: inset 0 0 0 1px #c6f0c2;
+  background: #dbf6e7;
+  color: #235031;
+}
+.completed {
+  box-shadow: inset 0 0 0 1px #d6d6d6;
+  background: #eef0f3;
+  color: #646265;
+}
+@media (max-width: 760px) {
+  .main {
+    margin-left: 68px;
+    padding: 82px 16px 32px;
+  }
+}
+
+.tableScroll,
+.stacked {
+  container: directory / inline-size;
+}
+@container directory (width < 680px) {
+  .tableScroll table,
+  .stacked table {
+    display: block;
+    min-width: 0;
+  }
+  .tableScroll thead,
+  .stacked thead {
+    display: none;
+  }
+  :is(.tableScroll, .stacked) tbody {
+    display: block;
+  }
+  :is(.tableScroll, .stacked) tr {
+    padding: 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  :is(.tableScroll, .stacked) tr + tr {
+    border-top: 1px solid #eef0f3;
+  }
+  :is(.tableScroll, .stacked) table tr td {
+    display: block;
+    padding: 0;
+    text-align: left;
+    border: 0;
+  }
+  :is(.tableScroll, .stacked) table td:first-child {
+    padding-left: 0;
+    font-size: 16px;
+    font-weight: 500;
+  }
+  :is(.tableScroll, .stacked) td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: #646265;
+    font-size: 12px;
+    line-height: 20px;
+  }
+}

@@ -1,0 +1,400 @@
+import { useMemo, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { AppSidebar } from "../../components/app-sidebar";
+import { AppTopbar } from "../../components/app-topbar";
+import {
+  dateKey,
+  meetingsOn,
+  readMeetings,
+  saveMeeting,
+  statusLabels,
+} from "../../data/meetings";
+import { MeetingDialog } from "./meeting-dialog";
+import addIcon from "../../assets/icons/icon-01.svg";
+import chevronIcon from "../../assets/icons/icon-02.svg";
+import styles from "./meetings-page.module.css";
+import { useDocumentTitle } from "../../hooks/use-document-title";
+
+type ViewMode = "list" | "month";
+
+function startOfWeek(date: Date) {
+  const result = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  result.setDate(result.getDate() - ((result.getDay() + 6) % 7));
+  return result;
+}
+
+function formatShortDate(value: string) {
+  const date = new Date(`${value}T12:00:00`);
+  return new Intl.DateTimeFormat("ru-RU", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  })
+    .format(date)
+    .replaceAll(".", "");
+}
+
+function formatRange(date: Date) {
+  const first = startOfWeek(date);
+  const last = new Date(first);
+  last.setDate(first.getDate() + 6);
+  const format = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+  });
+  return `${format.format(first)} - ${format.format(last)} ${last.getFullYear()}`;
+}
+
+export function MeetingsPage() {
+  useDocumentTitle("Встречи");
+  const { state } = useLocation();
+  const [meetingList, setMeetingList] = useState(readMeetings);
+  const [mode, setMode] = useState<ViewMode>(
+    state?.mode === "month" ? "month" : "list",
+  );
+  const [focusDate, setFocusDate] = useState(() =>
+    state?.date
+      ? new Date(state.date + "T12:00:00")
+      : new Date(2026, 9, 12, 12),
+  );
+  const [team, setTeam] = useState("");
+  const [curator, setCurator] = useState("");
+  const [onlyMine, setOnlyMine] = useState(false);
+  const [showCanceled, setShowCanceled] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const optionsRef = useRef<HTMLDetailsElement>(null);
+
+  function visibleMeetings(date: string) {
+    return meetingsOn(meetingList, date).filter(
+      (meeting) =>
+        (meeting.status !== "canceled" || showCanceled) &&
+        (!team || meeting.teamSlug === team) &&
+        (!curator || meeting.curators.includes(curator)) &&
+        (!onlyMine || meeting.mine),
+    );
+  }
+  const teamOptions = [
+    ...new Map(
+      meetingList.map((meeting) => [meeting.teamSlug, meeting.team]),
+    ).entries(),
+  ];
+  const curators = [
+    ...new Set(meetingList.flatMap((meeting) => meeting.curators)),
+  ].sort((a, b) => a.localeCompare(b, "ru"));
+  const weekStart = startOfWeek(focusDate);
+  const weekMeetings = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(weekStart);
+    date.setDate(date.getDate() + index);
+    return visibleMeetings(dateKey(date));
+  }).flat();
+  const monthCells = useMemo(() => {
+    const first = new Date(
+      focusDate.getFullYear(),
+      focusDate.getMonth(),
+      1,
+      12,
+    );
+    const gridStart = startOfWeek(first);
+    return Array.from({ length: 42 }, (_, index) => {
+      const date = new Date(gridStart);
+      date.setDate(gridStart.getDate() + index);
+      return date;
+    });
+  }, [focusDate]);
+
+  function changeDate(direction: number) {
+    setFocusDate((date) => {
+      const next = new Date(date);
+      if (mode === "list") next.setDate(date.getDate() + direction * 7);
+      else next.setMonth(date.getMonth() + direction, 1);
+      return next;
+    });
+  }
+
+  function goToToday() {
+    setFocusDate(new Date());
+  }
+
+  return (
+    <div className={styles.application}>
+      <AppSidebar />
+      <AppTopbar />
+      <main className={styles.main}>
+        <div className={styles.heading}>
+          <h1>Календарь встреч</h1>
+          <button
+            className={styles.primaryButton}
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+          >
+            <img src={addIcon} alt="" /> Встреча
+          </button>
+        </div>
+
+        <div className={styles.toolbar}>
+          <button
+            className={styles.todayButton}
+            type="button"
+            onClick={goToToday}
+          >
+            Сегодня
+          </button>
+          <div className={styles.dateControls} aria-label="Период встреч">
+            <button
+              type="button"
+              aria-label="Предыдущий период"
+              onClick={() => changeDate(-1)}
+            >
+              <img src={chevronIcon} alt="" />
+            </button>
+            <button
+              type="button"
+              aria-label="Следующий период"
+              onClick={() => changeDate(1)}
+            >
+              <img src={chevronIcon} alt="" />
+            </button>
+          </div>
+          <h2 className={styles.dateHeading}>
+            {mode === "list"
+              ? formatRange(focusDate)
+              : new Intl.DateTimeFormat("ru-RU", {
+                  month: "long",
+                  year: "numeric",
+                })
+                  .format(focusDate)
+                  .replace(/ г\.$/, "")}
+          </h2>
+          <label className={styles.select}>
+            <select
+              aria-label="Команда"
+              value={team}
+              onChange={(event) => setTeam(event.target.value)}
+            >
+              <option value="">Все команды</option>
+              {teamOptions.map(([slug, name]) => (
+                <option key={slug} value={slug}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <img src={chevronIcon} alt="" />
+          </label>
+          <details
+            className={styles.options}
+            ref={optionsRef}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget))
+                event.currentTarget.open = false;
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && optionsRef.current) {
+                optionsRef.current.open = false;
+                optionsRef.current.querySelector("summary")?.focus();
+              }
+            }}
+          >
+            <summary
+              aria-label="Дополнительные фильтры"
+              className={styles.moreButton}
+            >
+              ⋮
+            </summary>
+            <div className={styles.filters}>
+              <label className={styles.select}>
+                <select
+                  aria-label="Куратор"
+                  value={curator}
+                  onChange={(event) => setCurator(event.target.value)}
+                >
+                  <option value="">Все кураторы</option>
+                  {curators.map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+                <img src={chevronIcon} alt="" />
+              </label>
+              <label className={styles.onlyMine}>
+                <input
+                  type="checkbox"
+                  checked={onlyMine}
+                  onChange={(event) => setOnlyMine(event.target.checked)}
+                />
+                Только мои
+              </label>
+              <label className={styles.onlyMine}>
+                <input
+                  type="checkbox"
+                  checked={showCanceled}
+                  onChange={(event) => setShowCanceled(event.target.checked)}
+                />
+                Показать отменённые встречи
+              </label>
+            </div>
+          </details>
+          <div
+            className={styles.viewSwitch}
+            role="group"
+            aria-label="Вид календаря"
+          >
+            <button
+              className={mode === "month" ? styles.selectedView : ""}
+              type="button"
+              aria-pressed={mode === "month"}
+              onClick={() => setMode("month")}
+            >
+              Месяц
+            </button>
+            <button
+              className={mode === "list" ? styles.selectedView : ""}
+              type="button"
+              aria-pressed={mode === "list"}
+              onClick={() => setMode("list")}
+            >
+              Список
+            </button>
+          </div>
+        </div>
+        {mode === "list" ? (
+          <div
+            className={styles.tableScroll}
+            role="region"
+            aria-label="Встречи за выбранную неделю"
+            tabIndex={0}
+          >
+            <table className={styles.table}>
+              <caption className={styles.visuallyHidden}>
+                Встречи за неделю
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Дата</th>
+                  <th scope="col">Время</th>
+                  <th scope="col">Команда</th>
+                  <th scope="col">Проект</th>
+                  <th scope="col">Кураторы</th>
+                  <th scope="col">Статус</th>
+                </tr>
+              </thead>
+              <tbody>
+                {weekMeetings.map((meeting) => (
+                  <tr key={meeting.id}>
+                    <th scope="row">
+                      <Link
+                        className={styles.dateLink}
+                        to={`/meetings/${meeting.id}`}
+                        state={{ mode }}
+                      >
+                        {formatShortDate(meeting.date)}
+                      </Link>
+                    </th>
+                    <td>
+                      <time dateTime={`${meeting.date}T${meeting.start}`}>
+                        {meeting.start}
+                      </time>
+                    </td>
+                    <td>
+                      <Link
+                        className={styles.teamLink}
+                        to={`/teams/${meeting.teamSlug}`}
+                      >
+                        {meeting.team}
+                      </Link>
+                      <small>{meeting.university}</small>
+                    </td>
+                    <td>{meeting.project}</td>
+                    <td>
+                      <ol className={styles.curators}>
+                        {meeting.curators.map((name) => (
+                          <li key={name}>
+                            {name.split(" ").slice(0, 2).join(" ")}
+                          </li>
+                        ))}
+                      </ol>
+                    </td>
+                    <td>
+                      <span
+                        className={`${styles.status} ${styles[meeting.status]}`}
+                      >
+                        {statusLabels[meeting.status]}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {weekMeetings.length === 0 && (
+              <p className={styles.empty}>На этой неделе встреч нет.</p>
+            )}
+          </div>
+        ) : (
+          <div
+            className={styles.calendarScroll}
+            role="region"
+            aria-label="Календарь встреч по месяцам"
+            tabIndex={0}
+          >
+            <div className={styles.calendar} role="grid">
+              <div className={styles.weekHeader} role="row">
+                {[
+                  "Понедельник",
+                  "Вторник",
+                  "Среда",
+                  "Четверг",
+                  "Пятница",
+                  "Суббота",
+                  "Воскресенье",
+                ].map((day) => (
+                  <div
+                    className={styles.dayHeading}
+                    role="columnheader"
+                    key={day}
+                  >
+                    {day}
+                  </div>
+                ))}
+              </div>
+              {monthCells.map((date) => {
+                const key = dateKey(date);
+                const items = visibleMeetings(key);
+                const isOutside = date.getMonth() !== focusDate.getMonth();
+                return (
+                  <div
+                    className={`${styles.dayCell} ${isOutside ? styles.outsideMonth : ""}`}
+                    role="gridcell"
+                    key={key}
+                  >
+                    <time dateTime={key}>{date.getDate()}</time>
+                    {items.map((meeting) => (
+                      <Link
+                        className={styles.calendarEvent}
+                        to={`/meetings/${meeting.id}`}
+                        state={{ mode }}
+                        key={meeting.id}
+                      >
+                        <time>{meeting.start}</time> {meeting.team}
+                      </Link>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {isCreateOpen && (
+          <MeetingDialog
+            onClose={() => setIsCreateOpen(false)}
+            onSave={(meeting) => {
+              setMeetingList(saveMeeting(meeting));
+              setFocusDate(new Date(meeting.date + "T12:00:00"));
+              setMode("list");
+              setTeam("");
+              setCurator("");
+              setIsCreateOpen(false);
+            }}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

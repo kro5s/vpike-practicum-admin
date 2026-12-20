@@ -1,0 +1,66 @@
+div.heading {
+  margin-bottom: 48px;
+}
+.heading > div {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+div.heading p {
+  margin: 0;
+  color: #646265;
+  line-height: 22px;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+.tabs button {
+  padding: 0 0 1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #646265;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 24px;
+}
+.tabs [aria-pressed="true"] {
+  color: #004a99;
+  border-color: currentColor;
+}
+.card {
+  width: min(665px, 100%);
+}
+section.card dl {
+  border: none;
+}
+@media (min-width: 611px) {
+  section.card dl > div {
+    grid-template-columns: 180px minmax(0, 352px);
+  }
+}
+.history {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: left;
+}
+.history th,
+.history td {
+  padding: 12px clamp(8px, 2vw, 24px);
+}
+.history th {
+  color: #646265;
+  font-weight: 400;
+}
+.history td {
+  border-top: 1px solid #eef0f3;
+}
+@media (max-width: 760px) {
+  div.heading,
+  .tabs {
+    margin-bottom: 24px;
+  }
+}

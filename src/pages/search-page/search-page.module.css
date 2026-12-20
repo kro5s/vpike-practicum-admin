@@ -1,0 +1,176 @@
+.main {
+  margin-left: 180px;
+  padding: 87px 32px 32px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.main > h1 {
+  margin: 0 0 49px;
+  font-size: 24px;
+  line-height: 36px;
+  overflow-wrap: anywhere;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+.main button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #646265;
+  cursor: pointer;
+}
+.tabs button {
+  padding-bottom: 2px;
+  border-bottom: 1px solid transparent;
+  font-size: 16px;
+  line-height: 24px;
+}
+.tabs [aria-pressed="true"],
+.tabs button:hover {
+  color: #004a99;
+  border-color: currentColor;
+}
+.resultsCard {
+  max-width: 1000px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #eef0f3;
+}
+.resultsCard + .resultsCard {
+  margin-top: 16px;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 24px;
+  border-radius: 20px 20px 0 0;
+  background: #e3f0ff;
+}
+.heading h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.heading h2 span {
+  color: #646265;
+}
+.heading button,
+.tableScroll thead th,
+.tableScroll small {
+  color: #646265;
+  font-size: 12px;
+  line-height: 20px;
+}
+.tableScroll {
+  overflow: auto;
+  border-radius: 0 0 20px 20px;
+}
+.tableScroll table {
+  width: 100%;
+  min-width: 840px;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: left;
+}
+.tableScroll :is(th, td) {
+  padding: 16px 0 16px 24px;
+  border-top: 1px solid #eef0f3;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+.tableScroll :is(th, td):last-child {
+  padding-right: 24px;
+}
+.tableScroll a {
+  color: inherit;
+  text-decoration: none;
+}
+.tableScroll a:hover,
+.heading button:hover {
+  color: #004a99;
+  text-decoration: underline;
+}
+.tableScroll tr:has(:focus-visible),
+.tableScroll tbody tr:hover {
+  background: #f7f9fb;
+}
+.students th:first-child {
+  width: 32.6%;
+}
+.students th:nth-child(2) {
+  width: 13.4%;
+}
+.students th:nth-child(3) {
+  width: 16%;
+}
+.students th:nth-child(4) {
+  width: 17.2%;
+}
+.teams th:first-child {
+  width: 23%;
+}
+.teams th:nth-child(2) {
+  width: 15%;
+}
+.teams th:nth-child(4) {
+  width: 11.2%;
+}
+.teams th:last-child {
+  width: 138px;
+}
+.tableScroll .projects {
+  min-width: 500px;
+}
+.projects th:last-child {
+  width: 131px;
+}
+.projects small {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.active,
+.inactive {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.active {
+  background: #dbf6e7;
+  color: #235031;
+  box-shadow: inset 0 0 0 1px #c6f0c2;
+}
+.inactive {
+  background: #eef0f3;
+  color: #646265;
+  box-shadow: inset 0 0 0 1px #d6d6d6;
+}
+.empty {
+  margin: 0;
+  color: #646265;
+}
+@media (max-width: 760px) {
+  .main {
+    margin-left: 68px;
+    padding: 82px 16px 32px;
+  }
+  .main > h1 {
+    margin-bottom: 28px;
+    font-size: 22px;
+  }
+  .heading {
+    padding-inline: 16px;
+    flex-wrap: wrap;
+  }
+}

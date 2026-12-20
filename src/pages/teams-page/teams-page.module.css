@@ -1,0 +1,98 @@
+.filters label:first-child {
+  width: 240px;
+}
+.filters label:nth-child(2) {
+  width: 113px;
+}
+.teams table {
+  --gutter: 36px;
+  min-width: 860px;
+}
+.teams table th:nth-child(1) {
+  width: 28.43%;
+}
+.teams table th:nth-child(2) {
+  width: 16.39%;
+}
+.teams table th:nth-child(3) {
+  width: 90px;
+}
+.teams table th:nth-child(4) {
+  width: auto;
+}
+.teams table th:nth-child(5) {
+  width: 114px;
+}
+.memberCount {
+  text-align: center;
+}
+dialog.create {
+  width: 568px;
+}
+dialog.edit {
+  width: 668px;
+}
+.results {
+  max-height: 180px;
+  overflow-y: auto;
+}
+.results button,
+.roster button {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: #646265;
+}
+.results button {
+  text-align: left;
+  display: block;
+  width: 100%;
+  padding: 8px;
+}
+.results button:hover {
+  background: #e3f0ff;
+}
+.roster {
+  overflow: auto;
+  border-radius: 20px;
+  outline: 1px solid #eef0f3;
+}
+.roster > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 80px 160px 20px;
+  align-items: center;
+  min-width: 560px;
+  gap: 16px;
+  padding: 8px 16px;
+  border-top: 1px solid #eef0f3;
+  min-height: 59px;
+}
+.roster > div:first-child {
+  background: #e3f0ff;
+  min-height: 36px;
+  font-size: 12px;
+  line-height: 20px;
+  color: #646265;
+  border: 0;
+}
+.roster small {
+  display: block;
+  font-size: 12px;
+  line-height: 20px;
+  color: black;
+}
+.roster > div:not(:first-child) span:nth-child(2) {
+  color: #004a99;
+}
+.roster button {
+  font-size: 18px;
+  padding: 0;
+}
+.roster > div select {
+  padding: 8px 26px 8px 8px;
+  min-height: 36px;
+  font-size: 12px;
+  line-height: 20px;
+  border-radius: 12px;
+  background-position: right 8px center;
+}
