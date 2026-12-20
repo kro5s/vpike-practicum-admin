@@ -1,6 +1,68 @@
 # VPIKe — клиент
 
-## Локальный запуск
+## Запуск для бэкендеров через Docker
+
+Понадобятся запущенный Docker и Docker Compose с поддержкой `include` (версия 2.20.0 или новее). Разместите репозитории `client` и `server` рядом. Node.js, Python и PostgreSQL на хосте устанавливать не нужно.
+
+### 1. Подготовьте окружение
+
+Если файл `server/.env` уже есть, переходите ко второму шагу. Для новой установки выполните из папки `server` одну из команд ниже.
+
+В PowerShell
+
+```powershell
+./scripts/init-env.ps1
+```
+
+В macOS или Linux с OpenSSL
+
+```sh
+if [ ! -e .env ]; then
+  (umask 077
+   printf 'POSTGRES_PASSWORD=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 48)" > .env)
+fi
+```
+
+Остальные настройки берутся из `server/compose.yaml`. Пример доступных переменных есть в `server/.env.example`.
+
+### 2. Запустите приложение
+
+Из папки `server` перейдите в соседнюю папку `client` и выполните
+
+```sh
+cd ../client
+docker compose up --build -d
+docker compose ps -a
+```
+
+Compose запустит PostgreSQL, применит миграции, дождётся готовности FastAPI и запустит Nginx с собранным клиентом. Для контейнера `migrate` статус `Exited (0)` означает успешное завершение. Стек использует тот же проект `practicum-hub` и том базы, что и запуск из `server`.
+
+### 3. Войдите в систему
+
+На пустой базе создайте первого администратора из папки `client`
+
+```sh
+docker compose exec api python -m app.bootstrap
+```
+
+Введите ФИО, email и пароль длиной от 12 символов. Если администратор уже существует, используйте его учётную запись.
+
+- [Интерфейс](http://localhost:8080) · [Swagger](http://localhost:8010/docs) · [Проверка API](http://localhost:8010/health)
+- Nginx передаёт запросы `/api/` сервису `api:8000` внутри сети Docker. Менять адрес API в коде клиента не требуется.
+- Если порт 8080 занят, задайте `CLIENT_PORT=8081` в `client/.env` и повторите запуск. Внешний порт API меняется через `API_PORT` в `server/.env`.
+
+### Обновление и остановка
+
+Все команды выполняются из `client`.
+
+| Действие | Команда |
+| --- | --- |
+| Посмотреть логи | `docker compose logs -f client api migrate` |
+| Пересобрать только фронтенд при работающем API | `docker compose up -d --build --no-deps client` |
+| Остановить только фронтенд | `docker compose stop client` |
+| Остановить весь стек с сохранением базы | `docker compose down` |
+
+## Локальный запуск для разработки
 
 Запустите API и создайте первого администратора по инструкции в `server/README.md`. Администратор может создать куратора в разделе «Профиль». Для создания первого вуза откройте форму «Новый студент».
 

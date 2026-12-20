@@ -1,0 +1,12 @@
+name: practicum-hub
+include:
+  - ../server/compose.yaml
+
+services:
+  client:
+    build: .
+    ports:
+      - "127.0.0.1:${CLIENT_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
