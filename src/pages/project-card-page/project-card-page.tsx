@@ -1,40 +1,22 @@
 import { useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { readProjects, writeProjects } from "../../data/projects";
-import type { Project } from "../../data/projects";
+import { useProject } from "../../data/projects";
 import { ProjectFormModal } from "../projects-page/components/project-form-modal";
-import type { ProjectDraft } from "../projects-page/components/project-form-modal/project-form-modal";
 import styles from "./project-card-page.module.css";
 import shared from "../projects-page/projects-page.module.css";
-import { readTeams } from "../../data/teams";
+
 import { useDocumentTitle } from "../../hooks/use-document-title";
 
 export function ProjectCardPage() {
   const { projectId } = useParams();
-  const [projectList, setProjectList] = useState(readProjects);
+  const { project, periods, assignments } = useProject(Number(projectId));
   const [isEditing, setIsEditing] = useState(false);
-  const project = projectList.find(({ slug }) => slug === projectId);
-
   const [period, setPeriod] = useState("");
-  const selectedPeriod =
-    project?.teamsByPeriod.find((item) => item.period === period) ??
-    project?.teamsByPeriod[0];
-  const teams = readTeams();
-  useDocumentTitle(project?.name ?? "Проект");
-  if (!project) return <Navigate to="/projects" replace />;
-  const projectSlug = project.slug;
-
-  function saveProject(draft: ProjectDraft) {
-    const nextProjects: Project[] = projectList.map((item) =>
-      item.slug === projectSlug ? { ...item, ...draft } : item,
-    );
-    setProjectList(nextProjects);
-    writeProjects(nextProjects);
-    setIsEditing(false);
-  }
-
+  const selectedPeriod = period || periods[0];
+  const rows = assignments.filter((a) => a.period_name === selectedPeriod);
+  useDocumentTitle(project.name);
   return (
     <div className={shared.application}>
       <AppSidebar />
@@ -61,47 +43,39 @@ export function ProjectCardPage() {
                 <select
                   aria-label="Период"
                   className={shared.period}
-                  value={selectedPeriod.period}
+                  value={selectedPeriod}
                   onChange={(event) => setPeriod(event.target.value)}
                 >
-                  {project.teamsByPeriod.map((item) => (
-                    <option key={item.period}>{item.period}</option>
+                  {periods.map((item) => (
+                    <option key={item}>{item}</option>
                   ))}
                 </select>
               )}
             </div>
-            {selectedPeriod?.teams.length ? (
-              selectedPeriod.teams.map((name) => {
-                const team = teams.find((item) => item.name === name);
-                const info = (
+            {rows.length ? (
+              rows.map((row) => (
+                <Link
+                  key={row.id}
+                  to={`/teams/${row.team_id}?${new URLSearchParams({ project: project.slug, period: row.period_name, assignment: String(row.id) })}`}
+                  className={styles.item}
+                >
                   <div>
-                    <strong>{name}</strong>
-                    <span>{team?.university ?? "—"}</span>
+                    <strong>{row.team_name}</strong>
+                    <span>
+                      {row.universities.map((u) => u.name).join(", ") || "—"}
+                    </span>
                   </div>
-                );
-                const status = (
                   <span
-                    className={`${shared.status} ${selectedPeriod.active ? shared.active : shared.completed}`}
+                    className={`${shared.status} ${row.status === "active" ? shared.active : shared.completed}`}
                   >
-                    {selectedPeriod.active ? "Активна" : "Завершена"}
+                    {row.status === "active"
+                      ? "Активна"
+                      : row.status === "paused"
+                        ? "Приостановлена"
+                        : "Завершена"}
                   </span>
-                );
-                return team ? (
-                  <Link
-                    key={name}
-                    to={`/teams/${team.slug}?${new URLSearchParams({ project: project.slug, period: selectedPeriod.period })}`}
-                    className={styles.item}
-                  >
-                    {info}
-                    {status}
-                  </Link>
-                ) : (
-                  <div className={styles.item} key={name}>
-                    {info}
-                    {status}
-                  </div>
-                );
-              })
+                </Link>
+              ))
             ) : (
               <p className={styles.emptyTeams}>Команд пока нет</p>
             )}
@@ -142,7 +116,7 @@ export function ProjectCardPage() {
         <ProjectFormModal
           project={project}
           onClose={() => setIsEditing(false)}
-          onSave={saveProject}
+          onSave={() => setIsEditing(false)}
         />
       )}
     </div>

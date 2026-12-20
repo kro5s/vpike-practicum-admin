@@ -1,110 +1,45 @@
-export type Student = {
+import { useList, type University } from "./api";
+export type Student = ReturnType<typeof studentView>;
+export type StudentRead = {
   id: number;
-  name: string;
-  university: string;
-  group: string;
-  team: string;
-  role: string;
-  terms: string[];
+  full_name: string;
+  study_group: string;
+  university_id: number;
+  first_name?: string | null;
+  last_name?: string | null;
+  middle_name?: string | null;
 };
-
-export const initialStudents: Student[] = [
-  {
-    id: 1,
-    name: "Абрамова Виктория Сергеевна",
-    university: "УрГЭУ",
-    group: "ПИ-23-1",
-    team: "DataPulse",
-    role: "Дизайнер",
-    terms: ["Осень 2026", "Осень 2025", "Весна 2025"],
-  },
-  {
-    id: 2,
-    name: "Ахмедова Лейла Руслановна",
-    university: "НИУ ВШЭ",
-    group: "БПИ-231",
-    team: "Архитекторы Будущего",
-    role: "Тимлид",
-    terms: ["Осень 2026", "Весна 2026"],
-  },
-  {
-    id: 3,
-    name: "Белов Кирилл Андреевич",
-    university: "УРФУ",
-    group: "РИ-220932",
-    team: "CloudNine",
-    role: "Backend",
-    terms: ["Осень 2026", "Весна 2026"],
-  },
-  {
-    id: 4,
-    name: "Белова Ирина Сергеевна",
-    university: "УРФУ",
-    group: "РИ-320931",
-    team: "GreenWave",
-    role: "Аналитик",
-    terms: ["Осень 2026"],
-  },
-  {
-    id: 5,
-    name: "Блинов Ярослав Евгеньевич",
-    university: "НИУ ВШЭ",
-    group: "БПИ-235",
-    team: "DataPulse",
-    role: "Frontend",
-    terms: ["Осень 2026"],
-  },
-  {
-    id: 6,
-    name: "Васильев Илья Николаевич",
-    university: "НИУ ВШЭ",
-    group: "БПИ-232",
-    team: "DataPulse",
-    role: "Аналитик",
-    terms: ["Осень 2026", "Весна 2026", "Осень 2025", "Весна 2025"],
-  },
-  {
-    id: 7,
-    name: "Волкова Елизавета Артёмовна",
-    university: "УРФУ",
-    group: "РИ-430913",
-    team: "Swift Crew",
-    role: "Backend",
-    terms: ["Осень 2025"],
-  },
-  {
-    id: 8,
-    name: "Григорьев Матвей Олегович",
-    university: "НИУ ВШЭ",
-    group: "БПИ-237",
-    team: "CloudNine",
-    role: "Тимлид",
-    terms: ["Весна 2024"],
-  },
-];
-
-const STUDENTS_STORAGE_KEY = "vpike_students";
-
-export function readStudents(): Student[] {
-  const saved = localStorage.getItem(STUDENTS_STORAGE_KEY);
-  if (!saved) return initialStudents;
-  try {
-    const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed : initialStudents;
-  } catch {
-    return initialStudents;
-  }
+export type Membership = {
+  team_id: number;
+  team_name: string;
+  role: string;
+  projects: { project_title: string }[];
+};
+export type StudentRow = StudentRead & {
+  university: University;
+  current_memberships: Membership[];
+  periods: { period_name: string }[];
+};
+export function studentView(row: StudentRow) {
+  const memberships = row.current_memberships;
+  return {
+    id: row.id,
+    name: row.full_name,
+    group: row.study_group,
+    university: row.university.name,
+    universityId: row.university_id,
+    first: row.first_name,
+    last: row.last_name,
+    middle: row.middle_name,
+    team: memberships.map((m) => m.team_name).join(", ") || "—",
+    role: memberships.map((m) => studentRole(m.role)).join(", ") || "—",
+    teams: memberships.map((m) => m.team_name),
+    terms: [...new Set(row.periods.map((p) => p.period_name))],
+  };
 }
-
-export function saveStudent(student: Student) {
-  const current = readStudents();
-  const next = current.some(({ id }) => id === student.id)
-    ? current.map((item) => (item.id === student.id ? student : item))
-    : [...current, student];
-  localStorage.setItem(STUDENTS_STORAGE_KEY, JSON.stringify(next));
-  return next;
+export function useStudents() {
+  return useList<StudentRow>("/pages/students").map(studentView);
 }
-
 export function studentRole(role: string) {
   return role === "Backend" || role === "Frontend"
     ? `${role}-разработчик`

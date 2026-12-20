@@ -5,10 +5,11 @@ import { AppTopbar } from "../../components/app-topbar";
 import {
   dateKey,
   meetingsOn,
-  readMeetings,
-  saveMeeting,
+  useMeetings,
   statusLabels,
 } from "../../data/meetings";
+import { useTeams } from "../../data/teams";
+import { useProjects } from "../../data/projects";
 import { MeetingDialog } from "./meeting-dialog";
 import addIcon from "../../assets/icons/icon-01.svg";
 import chevronIcon from "../../assets/icons/icon-02.svg";
@@ -48,14 +49,12 @@ function formatRange(date: Date) {
 export function MeetingsPage() {
   useDocumentTitle("Встречи");
   const { state } = useLocation();
-  const [meetingList, setMeetingList] = useState(readMeetings);
+
   const [mode, setMode] = useState<ViewMode>(
     state?.mode === "month" ? "month" : "list",
   );
   const [focusDate, setFocusDate] = useState(() =>
-    state?.date
-      ? new Date(state.date + "T12:00:00")
-      : new Date(2026, 9, 12, 12),
+    state?.date ? new Date(state.date + "T12:00:00") : new Date(),
   );
   const [team, setTeam] = useState("");
   const [curator, setCurator] = useState("");
@@ -64,6 +63,17 @@ export function MeetingsPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const optionsRef = useRef<HTMLDetailsElement>(null);
 
+  const rangeStart = startOfWeek(
+    mode === "list"
+      ? focusDate
+      : new Date(focusDate.getFullYear(), focusDate.getMonth(), 1),
+  );
+  const rangeEnd = new Date(rangeStart);
+  rangeEnd.setDate(rangeStart.getDate() + (mode === "list" ? 7 : 42));
+  const meetingList = useMeetings({
+    starts_from: rangeStart.toISOString(),
+    starts_before: rangeEnd.toISOString(),
+  });
   function visibleMeetings(date: string) {
     return meetingsOn(meetingList, date).filter(
       (meeting) =>
@@ -73,14 +83,10 @@ export function MeetingsPage() {
         (!onlyMine || meeting.mine),
     );
   }
-  const teamOptions = [
-    ...new Map(
-      meetingList.map((meeting) => [meeting.teamSlug, meeting.team]),
-    ).entries(),
-  ];
-  const curators = [
-    ...new Set(meetingList.flatMap((meeting) => meeting.curators)),
-  ].sort((a, b) => a.localeCompare(b, "ru"));
+  const teamOptions = useTeams().map((t) => [t.slug, t.name]);
+  const curators = [...new Set(useProjects().flatMap((p) => p.curators))].sort(
+    (a, b) => a.localeCompare(b, "ru"),
+  );
   const weekStart = startOfWeek(focusDate);
   const weekMeetings = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(weekStart);
@@ -285,7 +291,7 @@ export function MeetingsPage() {
                         to={`/meetings/${meeting.id}`}
                         state={{ mode }}
                       >
-                        {formatShortDate(meeting.date)}
+                        {formatShortDate(meeting.date)} · {meeting.title}
                       </Link>
                     </th>
                     <td>
@@ -384,9 +390,8 @@ export function MeetingsPage() {
         {isCreateOpen && (
           <MeetingDialog
             onClose={() => setIsCreateOpen(false)}
-            onSave={(meeting) => {
-              setMeetingList(saveMeeting(meeting));
-              setFocusDate(new Date(meeting.date + "T12:00:00"));
+            onSave={(date) => {
+              setFocusDate(new Date(date + "T12:00:00"));
               setMode("list");
               setTeam("");
               setCurator("");

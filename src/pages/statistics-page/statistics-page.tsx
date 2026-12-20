@@ -1,7 +1,11 @@
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { periods, totals, type CuratorReport } from "../../data/statistics";
+import {
+  useStatistics,
+  totals,
+  type CuratorReport,
+} from "../../data/statistics";
 import { useDocumentTitle } from "../../hooks/use-document-title";
 import styles from "./statistics-page.module.css";
 
@@ -32,13 +36,11 @@ function CuratorTable({
             <th scope="col">Куратор</th>
             <th scope="col">Проекты</th>
             <th scope="col">Команды</th>
-            <th scope="col">Студенты</th>
-            <th scope="col">Посещено встреч</th>
           </tr>
         </thead>
         <tbody>
           {reports.map((report) => {
-            const { teams, students, attendance } = totals(report);
+            const { teams } = totals(report);
             return (
               <tr key={report.id}>
                 <th scope="row">
@@ -49,13 +51,11 @@ function CuratorTable({
                 <td>
                   <ol>
                     {report.projects.map((project) => (
-                      <li key={project.name}>{project.name}</li>
+                      <li key={project.id}>{project.name}</li>
                     ))}
                   </ol>
                 </td>
                 <td data-label="Команды">{teams}</td>
-                <td data-label="Студенты">{students}</td>
-                <td data-label="Посещено встреч">{attendance}</td>
               </tr>
             );
           })}
@@ -67,12 +67,10 @@ function CuratorTable({
 
 function CuratorDetails({ report }: { report: CuratorReport }) {
   const { projects } = report;
-  const { teams, students, attendance } = totals(report);
+  const { teams } = totals(report);
   const metrics = [
     [projects.length, plural(projects.length, "проект", "проекта", "проектов")],
     [teams, plural(teams, "команда", "команды", "команд")],
-    [students, plural(students, "студент", "студента", "студентов")],
-    [attendance, "посещено встреч"],
   ];
   return (
     <div className={styles.details}>
@@ -87,17 +85,16 @@ function CuratorDetails({ report }: { report: CuratorReport }) {
       <section className={styles.panel}>
         <h2>Проекты и команды</h2>
         {projects.map((project) => (
-          <article className={styles.project} key={project.name}>
+          <article className={styles.project} key={project.id}>
             <h3>{project.name}</h3>
             <div className={styles.teams}>
               {project.teams.length === 0 && <span>Нет команд за период</span>}
               {project.teams.map((team) => (
-                <div key={team.name} className={styles.team}>
+                <div key={team.slug} className={styles.team}>
                   <div>
                     <h4>
                       {team.name} · <span>{team.university}</span>
                     </h4>
-                    встреч: {team.attended}/{team.meetings}
                   </div>
                   <span
                     className={team.active ? styles.active : styles.inactive}
@@ -117,24 +114,22 @@ function CuratorDetails({ report }: { report: CuratorReport }) {
 export function StatisticsPage() {
   const { curatorId } = useParams();
   const [params, setParams] = useSearchParams();
-  const period =
-    periods.find((item) => item.name === params.get("period")) ?? periods[0];
-  const { reports } = period;
+  const period = params.get("period") ?? "";
+  const { stats, periods, reports, curators } = useStatistics(period);
   const report = reports.find((item) => item.id === curatorId);
-  const title = curatorId
-    ? periods.flatMap((p) => p.reports).find((item) => item.id === curatorId)
-        ?.name
-    : undefined;
+  const title = curators.find((c) => String(c.id) === curatorId)?.full_name;
   useDocumentTitle(title ?? "Статистика");
   const periodPicker = (
     <select
       className={styles.period}
       aria-label="Период"
-      value={period.name}
+      value={period}
       onChange={(e) => setParams({ period: e.target.value }, { replace: true })}
     >
       {periods.map((item) => (
-        <option key={item.name}>{item.name}</option>
+        <option key={item} value={item}>
+          {item || "Все периоды"}
+        </option>
       ))}
     </select>
   );
@@ -148,7 +143,7 @@ export function StatisticsPage() {
             <div className={styles.heading}>
               <div>
                 <h1>{title}</h1>
-                {period.name}
+                {period || "Все периоды"}
               </div>
               {periodPicker}
             </div>
@@ -160,7 +155,29 @@ export function StatisticsPage() {
           </>
         ) : (
           <>
-            <h1>Статистика по кураторам</h1>
+            <h1>Статистика</h1>
+            <ul className={styles.metrics}>
+              {[
+                [stats.projects_total, "Проекты"],
+                [stats.teams_total, "Команды"],
+                [stats.students_total, "Студенты"],
+                [stats.meetings_upcoming, "Предстоящие встречи"],
+              ].map(([n, label]) => (
+                <li key={label}>
+                  <strong>{n}</strong>
+                  {label}
+                </li>
+              ))}
+            </ul>
+            <details>
+              <summary>Студенты по вузам ({stats.universities_total})</summary>
+              {stats.students_by_university.map((u) => (
+                <p key={u.university_id}>
+                  {u.university_name} — {u.students_total}
+                </p>
+              ))}
+            </details>
+            <h2>Статистика по кураторам проектов</h2>
             <div className={styles.toolbar}>
               {periodPicker}
               <span>

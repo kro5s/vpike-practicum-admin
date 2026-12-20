@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { readTeams, saveTeam } from "../../data/teams";
+import { useTeams } from "../../data/teams";
 import addIcon from "../../assets/icons/icon-01.svg";
 import { useDocumentTitle } from "../../hooks/use-document-title";
 import { TeamFormModal } from "./team-form-modal";
@@ -13,22 +13,22 @@ import chevronIcon from "../../assets/icons/icon-02.svg";
 
 export function TeamsPage() {
   useDocumentTitle("Команды");
-  const [teams, setTeams] = useState(readTeams);
+
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const [university, setUniversity] = useState("");
   const [status, setStatus] = useState("");
   const [onlyMine, setOnlyMine] = useState(false);
 
+  const teams = useTeams(onlyMine);
   const visibleTeams = useMemo(
     () =>
       teams.filter((team) => {
         const query = search.toLocaleLowerCase("ru").trim();
         return (
           (!query || team.name.toLocaleLowerCase("ru").includes(query)) &&
-          (!university || team.university === university) &&
-          (!status || team.active === (status === "Активные")) &&
-          (!onlyMine || team.mine)
+          (!university || team.universities.includes(university)) &&
+          (!status || team.active === (status === "Активные"))
         );
       }),
     [teams, onlyMine, search, status, university],
@@ -76,9 +76,9 @@ export function TeamsPage() {
               onChange={(event) => setUniversity(event.target.value)}
             >
               <option value="">Все вузы</option>
-              <option>НИУ ВШЭ</option>
-              <option>УрГЭУ</option>
-              <option>УрФУ</option>
+              {[...new Set(teams.flatMap((t) => t.universities))].map((u) => (
+                <option key={u}>{u}</option>
+              ))}
             </select>
             <img src={chevronIcon} alt="" />
           </label>
@@ -159,8 +159,7 @@ export function TeamsPage() {
       {creating && (
         <TeamFormModal
           onClose={() => setCreating(false)}
-          onSave={(team) => {
-            setTeams(saveTeam(team));
+          onSave={() => {
             reset();
             setCreating(false);
           }}

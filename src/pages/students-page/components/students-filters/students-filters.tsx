@@ -4,6 +4,7 @@ import searchIcon from "../../../../assets/icons/student-search.svg";
 import chevronIcon from "../../../../assets/icons/icon-02.svg";
 
 type Props = {
+  students: import("../../../../data/students").Student[];
   search: string;
   onSearchChange: (value: string) => void;
   university: string;
@@ -11,7 +12,7 @@ type Props = {
   team: string;
   onTeamChange: (value: string) => void;
   term?: string;
-  highlightedTerm: string;
+
   onTermChange: (value: string) => void;
   onReset: () => void;
   count: number;
@@ -22,14 +23,14 @@ function FilterSelect({
   value,
   onChange,
   options,
-  placeholder,
+
   className = "",
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   options: string[];
-  placeholder?: string;
+
   className?: string;
 }) {
   return (
@@ -39,11 +40,6 @@ function FilterSelect({
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
-        {placeholder && (
-          <option value="initial" hidden disabled>
-            {placeholder}
-          </option>
-        )}
         {options.map((option, index) => (
           <option key={option || "all"} value={option}>
             {index === 0 && !option ? label : option}
@@ -71,38 +67,21 @@ export function StudentsFilters(props: Props) {
         label="Все вузы"
         value={props.university}
         onChange={props.onUniversityChange}
-        options={["", "НИУ ВШЭ", "УРФУ", "УрГЭУ"]}
+        options={["", ...new Set(props.students.map((s) => s.university))]}
         className={filters.university}
       />
       <FilterSelect
         label="Все команды"
         value={props.team}
         onChange={props.onTeamChange}
-        options={[
-          "",
-          "Архитекторы Будущего",
-          "CloudNine",
-          "DataPulse",
-          "GreenWave",
-          "Swift Crew",
-        ]}
+        options={["", ...new Set(props.students.flatMap((s) => s.teams))]}
         className={filters.team}
       />
       <FilterSelect
         label="Все периоды"
-        value={props.term ?? "initial"}
-        placeholder={
-          props.term === undefined ? props.highlightedTerm : undefined
-        }
+        value={props.term ?? ""}
         onChange={props.onTermChange}
-        options={[
-          "",
-          "Осень 2026",
-          "Весна 2026",
-          "Осень 2025",
-          "Весна 2025",
-          "Весна 2024",
-        ]}
+        options={["", ...new Set(props.students.flatMap((s) => s.terms))]}
         className={filters.term}
       />
       <button className={styles.reset} onClick={props.onReset}>

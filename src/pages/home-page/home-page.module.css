@@ -309,6 +309,13 @@
   margin-bottom: 16px;
   grid-template-columns: minmax(0, 1fr);
 }
+.assign label input {
+  height: 46px;
+  padding: 11px 16px;
+  border: 1px solid #eef0f3;
+  border-radius: 20px;
+  background: #f7f9fb;
+}
 .assign select {
   appearance: none;
   border: 1px solid #eef0f3;

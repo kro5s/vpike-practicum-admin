@@ -1,4 +1,4 @@
-import { NavLink, useNavigate } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import { useAuth } from "../auth-provider";
 import styles from "./app-sidebar.module.css";
 import homeIcon from "../../assets/icons/home.svg";
@@ -46,8 +46,7 @@ function SectionLink({ label, icon, path }: (typeof sections)[number]) {
 }
 
 export function AppSidebar() {
-  const { signOut } = useAuth();
-  const navigate = useNavigate();
+  const { signOut, pending } = useAuth();
 
   return (
     <aside className={styles.sidebar}>
@@ -63,10 +62,8 @@ export function AppSidebar() {
           className={`${styles.link} ${styles.logout}`}
           type="button"
           aria-label="Выйти"
-          onClick={() => {
-            signOut();
-            navigate("/login");
-          }}
+          disabled={pending}
+          onClick={signOut}
         >
           <Icon src={logoutIcon} />
           <span>Выйти</span>

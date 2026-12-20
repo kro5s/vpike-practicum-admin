@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  readMeetings,
-  saveMeeting,
+  useMeetings,
+  saveExtras,
   statusLabels,
   type Meeting,
 } from "../../data/meetings";
-import { readProjects, writeProjects, type Project } from "../../data/projects";
-import { getRoster, type Team } from "../../data/teams";
+import { useMe } from "../../data/api";
+import { readLocal, localKey, type Artifact } from "../../data/local";
+import { type Assignment, type Project } from "../../data/projects";
+import { getRoster, type TeamDetail as Team } from "../../data/teams";
 import {
   TeamHeading,
   TeamRoster,
@@ -23,7 +25,8 @@ type Props = {
   project: Project;
   period: string;
   tab?: string;
-  onEdit?: (teams: Team[]) => void;
+  currentTeam: Team;
+  assignment: Assignment;
 };
 const tabs = {
   overview: "Обзор",
@@ -33,36 +36,50 @@ const tabs = {
   checkpoints: "Контрольные точки",
 };
 
-export function TeamProject({ team, project, period, tab, onEdit }: Props) {
+export function TeamProject({
+  team,
+  project,
+  period,
+  tab,
+  currentTeam,
+  assignment,
+}: Props) {
   const [params] = useSearchParams();
   const requested = tab ?? params.get("tab") ?? "overview";
   const active = Object.hasOwn(tabs, requested) ? requested : "overview";
-  const isCurrent = project.teamsByPeriod.some(
-    (t) => t.period === period && t.active,
-  );
-  const meetings = readMeetings().filter(
-    (item) => item.teamSlug === team.slug && item.projectSlug === project.slug,
+  const user = useMe();
+  const meetings = useMeetings({ team_id: team.slug }).filter(
+    (m) =>
+      m.date >= assignment.starts_on &&
+      (!assignment.ends_on || m.date <= assignment.ends_on),
   );
   const latest = meetings.at(-1);
-  const info = { team, project, period };
-  const artifacts = project.artifactsByTeam?.[team.slug] ?? [];
+  const info = { team, project, period, currentTeam, assignment };
+  const artifacts = readLocal<Artifact[]>(
+    localKey(user.id, "artifacts", assignment.id),
+    [],
+  );
   return (
     <main className={shared.main}>
       <TeamHeading
         {...info}
-        onEdit={active === "overview" ? onEdit : undefined}
+        team={currentTeam}
+        editable={active === "overview"}
       />
       <nav aria-label="Разделы проекта" className={styles.tabs}>
         {Object.entries(tabs).map(([key, label]) => (
           <Link
             key={key}
             aria-current={active === key ? "page" : undefined}
-            to={`/teams/${team.slug}?${new URLSearchParams({ project: project.slug, period, tab: key })}`}
+            to={`/teams/${team.slug}?${new URLSearchParams({ project: project.slug, period, assignment: String(assignment.id), tab: key })}`}
           >
             {label}
           </Link>
         ))}
       </nav>
+      <small>
+        Задачи, артефакты и оценки сохраняются только в этом браузере.
+      </small>
       {active === "overview" && (
         <div className={styles.overview}>
           <div className={styles.column}>
@@ -78,14 +95,9 @@ export function TeamProject({ team, project, period, tab, onEdit }: Props) {
                     >
                       {project.name}
                     </Link>
-                    {isCurrent &&
-                      project.teamsByPeriod.some(
-                        (t) => !t.active && t.teams.includes(team.name),
-                      ) && (
-                        <span className={styles.continuing}>
-                          Продолжающийся
-                        </span>
-                      )}
+                    {project.status === "continuing" && (
+                      <span className={styles.continuing}>Продолжающийся</span>
+                    )}
                   </dd>
                 </div>
                 <div>
@@ -281,6 +293,7 @@ function MeetingList({ meetings }: { meetings: Meeting[] }) {
 }
 
 function Tasks({ meetings }: { meetings: Meeting[] }) {
+  const user = useMe();
   const [list, setList] = useState(meetings);
   const [filter, setFilter] = useState("all");
   const tasks = list
@@ -347,7 +360,10 @@ function Tasks({ meetings }: { meetings: Meeting[] }) {
                             t === task ? { ...task, done: !task.done } : t,
                           ),
                         };
-                        saveMeeting(updated);
+                        saveExtras(user.id, meeting.id, {
+                          previousTasks: updated.previousTasks,
+                          tasks: updated.tasks,
+                        });
                         setList(list.map((m) => (m === meeting ? updated : m)));
                       }}
                     />
@@ -370,18 +386,14 @@ function Tasks({ meetings }: { meetings: Meeting[] }) {
 type Grades = Record<string, { score: string; comment: string }>;
 const points = ["КТ-1", "КТ-2", "КТ-3"];
 
-function Checkpoints({ team, project, period }: Props) {
+function Checkpoints({ team, assignment }: Props) {
   const [point, setPoint] = useState("КТ-3");
-  const key = `vpike_grades_${team.slug}_${project.slug}_${period}`;
-  const [grades, setGrades] = useState<Grades>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "{}") ?? {};
-    } catch {
-      return {};
-    }
-  });
-  const [artifacts, setArtifacts] = useState(
-    project.artifactsByTeam?.[team.slug] ?? [],
+  const user = useMe();
+  const key = localKey(user.id, "grades", assignment.id);
+  const artifactsKey = localKey(user.id, "artifacts", assignment.id);
+  const [grades, setGrades] = useState(() => readLocal<Grades>(key, {}));
+  const [artifacts, setArtifacts] = useState(() =>
+    readLocal<Artifact[]>(artifactsKey, []),
   );
   const roster = getRoster(team);
   return (
@@ -417,7 +429,7 @@ function Checkpoints({ team, project, period }: Props) {
             </thead>
             <tbody>
               {roster.map((member) => {
-                const id = point + member.name;
+                const id = point + member.studentId;
                 const entry = grades[id] ?? { score: "", comment: "" };
                 function update(field: "score" | "comment", value: string) {
                   const updated = {
@@ -480,7 +492,7 @@ function Checkpoints({ team, project, period }: Props) {
             <tbody>
               {roster.map((member) => {
                 const scores = points.map(
-                  (name) => grades[name + member.name]?.score,
+                  (name) => grades[name + member.studentId]?.score,
                 );
                 const total = scores.every(Boolean)
                   ? Math.round(
@@ -489,7 +501,7 @@ function Checkpoints({ team, project, period }: Props) {
                     )
                   : "—";
                 return (
-                  <tr key={member.name}>
+                  <tr key={member.membershipId}>
                     <td>{member.name}</td>
                     {scores.map((score, i) => (
                       <td key={points[i]}>{score || "—"}</td>
@@ -533,19 +545,7 @@ function Checkpoints({ team, project, period }: Props) {
                 url: String(fields.get("url")),
               },
             ];
-            writeProjects(
-              readProjects().map((item) =>
-                item.slug === project.slug
-                  ? {
-                      ...item,
-                      artifactsByTeam: {
-                        ...item.artifactsByTeam,
-                        [team.slug]: next,
-                      },
-                    }
-                  : item,
-              ),
-            );
+            localStorage.setItem(artifactsKey, JSON.stringify(next));
             setArtifacts(next);
             e.currentTarget.reset();
           }}

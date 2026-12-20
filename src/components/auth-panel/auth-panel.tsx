@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../auth-provider";
+import { api, setToken } from "../../data/api";
+import { useQueryClient, useMutation } from "@tanstack/react-query";
 import styles from "./auth-panel.module.css";
 import loginEye from "../../assets/icons/login-eye.svg";
 import registerEye from "../../assets/icons/register-eye.svg";
@@ -11,25 +12,50 @@ type AuthPanelProps = {
 };
 
 const initialValues = {
-  firstName: "Пётр",
-  lastName: "Смирнов",
-  patronymic: "Михайлович",
-  login: "semenov_anton@gmail.com",
-  password: "Q1p9643.lpa7",
+  firstName: "",
+  lastName: "",
+  patronymic: "",
+  login: "",
+  password: "",
 };
 
 export function AuthPanel({ mode }: AuthPanelProps) {
   const isRegister = mode === "register";
-  const [passwordVisible, setPasswordVisible] = useState(true);
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const navigate = useNavigate();
-  const { signIn } = useAuth();
+  const client = useQueryClient();
+  const submit = useMutation({
+    mutationFn: async (value: typeof initialValues) => {
+      const credentials = {
+        email: value.login.trim(),
+        password: value.password,
+      };
+      if (isRegister) {
+        await api("/auth/register", "POST", {
+          ...credentials,
+          full_name: [value.lastName, value.firstName, value.patronymic]
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join(" "),
+        });
+      } else {
+        const { access_token } = await api<{ access_token: string }>(
+          "/auth/login",
+          "POST",
+          credentials,
+        );
+        setToken(access_token);
+      }
+    },
+    onSuccess: async () => {
+      if (isRegister) await client.invalidateQueries({ queryKey: ["api"] });
+      navigate(isRegister ? "/profile" : "/students", { replace: true });
+    },
+  });
   const eyeIcon = isRegister ? registerEye : loginEye;
   const form = useForm({
     defaultValues: initialValues,
-    onSubmit: () => {
-      signIn();
-      navigate("/students");
-    },
+    onSubmit: ({ value }) => submit.mutate(value),
   });
 
   return (
@@ -92,6 +118,7 @@ export function AuthPanel({ mode }: AuthPanelProps) {
               Электронная почта
               <input
                 name={field.name}
+                required
                 type="email"
                 autoComplete="username"
                 value={field.state.value}
@@ -111,6 +138,8 @@ export function AuthPanel({ mode }: AuthPanelProps) {
                   autoComplete={
                     isRegister ? "new-password" : "current-password"
                   }
+                  required
+                  minLength={isRegister ? 12 : 1}
                   type={passwordVisible ? "text" : "password"}
                   value={field.state.value}
                   onBlur={field.handleBlur}
@@ -130,12 +159,19 @@ export function AuthPanel({ mode }: AuthPanelProps) {
           )}
         </form.Field>
         <div className={styles.actions}>
-          <button className={styles.submit} type="submit">
-            {isRegister ? "Зарегистрироваться" : "Войти"}
+          {submit.error && <p role="alert">{submit.error.message}</p>}
+          <button
+            disabled={submit.isPending}
+            className={styles.submit}
+            type="submit"
+          >
+            {isRegister ? "Создать куратора" : "Войти"}
           </button>
-          <button className={styles.sso} type="button">
-            Войти через SSO
-          </button>
+          {isRegister && (
+            <button type="button" onClick={() => navigate("/profile")}>
+              Отмена
+            </button>
+          )}
         </div>
       </form>
     </main>

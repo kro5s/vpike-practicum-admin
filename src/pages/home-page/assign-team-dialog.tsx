@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { api, useMe, useSave, useList } from "../../data/api";
+import { localKey } from "../../data/local";
+import { dateKey } from "../../data/date";
 import type { Project } from "../../data/projects";
 import type { Team } from "../../data/teams";
 import styles from "./home-page.module.css";
@@ -6,7 +9,7 @@ import styles from "./home-page.module.css";
 type Props = {
   projects: Project[];
   teams: Team[];
-  onSave: (project: Project) => void;
+  onSave: () => void;
   onClose: () => void;
 };
 
@@ -17,41 +20,25 @@ export function AssignTeamDialog({ projects, teams, onSave, onClose }: Props) {
   const [artifacts, setArtifacts] = useState<{ name: string; url: string }[]>(
     [],
   );
-  const team = teams.find((item) => item.slug === teamId);
-  const project = projects.find((item) => item.slug === projectId);
-  const existing = project?.artifactsByTeam?.[teamId] ?? [];
-
+  const user = useMe();
+  const periods = useList<string>("/lookups/periods");
+  const save = useSave(async (data: FormData) => {
+    const row = await api<{ id: number }>("/project-teams", "POST", {
+      project_id: Number(projectId),
+      team_id: Number(teamId),
+      period_name: String(data.get("period")).trim(),
+      starts_on: data.get("start"),
+      ends_on: data.get("end") || null,
+    });
+    if (artifacts.length)
+      localStorage.setItem(
+        localKey(user.id, "artifacts", row.id),
+        JSON.stringify(artifacts),
+      );
+  }, onSave);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-
-  function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!team || !project) return;
-    const active = project.teamsByPeriod.find((item) => item.active);
-    const currentTeams = [...new Set([...project.currentTeams, team.name])];
-    const teamsByPeriod = active
-      ? project.teamsByPeriod.map((item) =>
-          item === active
-            ? { ...item, teams: [...new Set([...item.teams, team.name])] }
-            : item,
-        )
-      : [
-          { period: "Осень 2026", active: true, teams: [team.name] },
-          ...project.teamsByPeriod,
-        ];
-    onSave({
-      ...project,
-      currentTeams,
-      teamsByPeriod,
-      teamsCount:
-        project.teamsCount + currentTeams.length - project.currentTeams.length,
-      artifactsByTeam: {
-        ...project.artifactsByTeam,
-        [teamId]: [...existing, ...artifacts],
-      },
-    });
-  }
 
   return (
     <dialog
@@ -66,7 +53,13 @@ export function AssignTeamDialog({ projects, teams, onSave, onClose }: Props) {
           Закрыть
         </button>
       </div>
-      <form id="assign-form" onSubmit={save}>
+      <form
+        id="assign-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(new FormData(e.currentTarget));
+        }}
+      >
         <label>
           Команда
           <select
@@ -77,13 +70,11 @@ export function AssignTeamDialog({ projects, teams, onSave, onClose }: Props) {
             <option value="" disabled>
               Выберите команду
             </option>
-            {teams
-              .filter((item) => item.active)
-              .map((item) => (
-                <option key={item.slug} value={item.slug}>
-                  {item.name}
-                </option>
-              ))}
+            {teams.map((item) => (
+              <option key={item.slug} value={item.slug}>
+                {item.name}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -105,11 +96,34 @@ export function AssignTeamDialog({ projects, teams, onSave, onClose }: Props) {
               ))}
           </select>
         </label>
+        <label>
+          Период
+          <input name="period" list="periods" required maxLength={100} />
+          <datalist id="periods">
+            {periods.map((p) => (
+              <option key={p} value={p} />
+            ))}
+          </datalist>
+        </label>
+        <label>
+          Начало
+          <input
+            type="date"
+            name="start"
+            defaultValue={dateKey(new Date())}
+            required
+          />
+        </label>
+        <label>
+          Окончание
+          <input type="date" name="end" />
+        </label>
       </form>
-      Артефакты
+      {save.error && <p role="alert">{save.error.message}</p>}Артефакты (только
+      в этом браузере)
       <div className={styles.artifacts}>
         <div>Артефакт / Ссылка</div>
-        {[...existing, ...artifacts].map((item, index) => (
+        {artifacts.map((item, index) => (
           <div key={index}>
             <a href={item.url} target="_blank" rel="noreferrer">
               {item.name}
@@ -152,7 +166,12 @@ export function AssignTeamDialog({ projects, teams, onSave, onClose }: Props) {
           Добавить
         </button>
       </form>
-      <button className={styles.primaryButton} form="assign-form" type="submit">
+      <button
+        className={styles.primaryButton}
+        disabled={save.isPending}
+        form="assign-form"
+        type="submit"
+      >
         Сохранить
       </button>
     </dialog>

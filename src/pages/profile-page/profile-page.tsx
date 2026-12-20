@@ -1,3 +1,6 @@
+import { Link } from "react-router-dom";
+import { api, useMe, useSave, setToken } from "../../data/api";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
@@ -6,12 +9,14 @@ import { useDocumentTitle } from "../../hooks/use-document-title";
 
 export function ProfilePage() {
   useDocumentTitle("Профиль");
-  const [savedProfile, setSavedProfile] = useState({
-    email: "semenov_anton@gmail.com",
-    surname: "Семенов",
-    name: "Антон",
-    patronymic: "Александрович",
-  });
+  const me = useMe();
+  const [surname, name = "", ...rest] = me.full_name.split(" ");
+  const savedProfile = {
+    surname,
+    name,
+    patronymic: rest.join(" "),
+    email: me.email,
+  };
   const [profile, setProfile] = useState(savedProfile);
   const changed = Object.entries(profile).some(
     ([name, value]) => savedProfile[name as keyof typeof profile] !== value,
@@ -19,25 +24,41 @@ export function ProfilePage() {
   const [passwordReady, setPasswordReady] = useState(false);
   const [notice, setNotice] = useState("");
 
+  const save = useSave(
+    (data: typeof profile) =>
+      api("/auth/me", "PATCH", {
+        full_name: [data.surname, data.name, data.patronymic]
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join(" "),
+        email: data.email.trim(),
+      }),
+    () => setNotice("Личные данные сохранены."),
+  );
+  const password = useMutation({
+    mutationFn: (data: FormData) =>
+      api("/auth/change-password", "POST", Object.fromEntries(data)),
+    onSuccess: () => setToken(null),
+  });
   function updateProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSavedProfile(profile);
-    setNotice("Личные данные сохранены.");
+    setNotice("");
+    save.mutate(profile);
   }
-
   function updatePassword(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setNotice("Запрос на смену пароля отправлен.");
-    event.currentTarget.reset();
-    setPasswordReady(false);
+    setNotice("");
+    password.mutate(new FormData(event.currentTarget));
   }
-
   return (
     <div className={styles.application}>
       <AppSidebar />
       <AppTopbar />
       <main className={styles.main}>
         <h1>Мой профиль</h1>
+        {me.system_role === "admin" && (
+          <Link to="/register">Создать куратора</Link>
+        )}
         <div className={styles.columns}>
           <form className={styles.card} onSubmit={updateProfile}>
             <h2>Личные данные</h2>
@@ -92,7 +113,7 @@ export function ProfilePage() {
                 <button
                   className={styles.primaryButton}
                   type="submit"
-                  disabled={!changed}
+                  disabled={!changed || save.isPending}
                 >
                   Сохранить
                 </button>
@@ -116,6 +137,7 @@ export function ProfilePage() {
                 Текущий пароль
                 <input
                   type="password"
+                  name="current_password"
                   autoComplete="current-password"
                   required
                 />
@@ -124,23 +146,20 @@ export function ProfilePage() {
                 Новый пароль
                 <input
                   type="password"
+                  name="new_password"
                   autoComplete="new-password"
                   minLength={12}
-                  pattern="(?=.*[a-zа-яё])(?=.*[A-ZА-ЯЁ])(?=.*[0-9]).{12,}"
-                  title="Минимум 12 символов, включая строчные и заглавные буквы и цифры"
                   required
                 />
               </label>
               <p className={styles.ssoNote}>
-                Вы входите через корпоративный SSO.
-                <br />
-                Пароль нужен только для входа по почте, если SSO недоступен.
+                После смены пароля потребуется войти заново.
               </p>
               <div className={styles.formFooter}>
                 <button
                   className={styles.primaryButton}
                   type="submit"
-                  disabled={!passwordReady}
+                  disabled={!passwordReady || password.isPending}
                 >
                   Сменить пароль
                 </button>
@@ -148,6 +167,8 @@ export function ProfilePage() {
             </div>
           </form>
         </div>
+        {save.error && <p role="alert">{save.error.message}</p>}
+        {password.error && <p role="alert">{password.error.message}</p>}
         {notice && (
           <p className={styles.notice} role="status">
             {notice}

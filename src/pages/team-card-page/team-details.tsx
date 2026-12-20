@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { getRoster, saveTeam, type Team } from "../../data/teams";
-import { readProjects, writeProjects, type Project } from "../../data/projects";
-import { readMeetings } from "../../data/meetings";
+import { getRoster, type TeamDetail as Team } from "../../data/teams";
+import type { Project } from "../../data/projects";
+import { dateKey } from "../../data/date";
 import { TeamFormModal } from "../teams-page/team-form-modal";
 import styles from "./team-card-page.module.css";
 import shared from "../projects-page/projects-page.module.css";
@@ -14,30 +14,17 @@ export function TeamHeading({
   team,
   project,
   period,
-  onEdit,
-}: { onEdit?: (teams: Team[]) => void } & Props) {
+  editable = true,
+}: Props & { editable?: boolean }) {
   const [editing, setEditing] = useState(false);
   const active = project
-    ? (project.teamsByPeriod.find((t) => t.period === period)?.active ?? false)
+    ? team.history.some(
+        (p) =>
+          String(p.project_id) === project.slug &&
+          p.period_name === period &&
+          p.status === "active",
+      )
     : team.active;
-  function save(updated: Team) {
-    if (team.name !== updated.name) {
-      const replaceName = (name: string) =>
-        name === team.name ? updated.name : name;
-      writeProjects(
-        readProjects().map((item) => ({
-          ...item,
-          currentTeams: item.currentTeams.map(replaceName),
-          teamsByPeriod: item.teamsByPeriod.map((term) => ({
-            ...term,
-            teams: term.teams.map(replaceName),
-          })),
-        })),
-      );
-    }
-    onEdit?.(saveTeam(updated));
-    setEditing(false);
-  }
   return (
     <div
       className={`${shared.heading} ${project ? styles.projectHeading : card.heading}`}
@@ -57,7 +44,7 @@ export function TeamHeading({
             : team.university}
         </p>
       </div>
-      {onEdit && (
+      {editable && (
         <button
           type="button"
           className={shared.createButton}
@@ -70,7 +57,7 @@ export function TeamHeading({
         <TeamFormModal
           team={team}
           onClose={() => setEditing(false)}
-          onSave={save}
+          onSave={() => setEditing(false)}
         />
       )}
     </div>
@@ -78,42 +65,26 @@ export function TeamHeading({
 }
 
 function assignments(team: Team) {
-  const projects = readProjects();
-  const assignments = projects
-    .flatMap((project) =>
-      project.teamsByPeriod
-        .filter((term) => term.teams.includes(team.name))
-        .map((term) => ({ project, period: term.period, active: term.active })),
-    )
-    .filter(
-      (item, i, list) =>
-        i ===
-        list.findIndex(
-          (other) =>
-            other.project.name === item.project.name &&
-            other.period === item.period,
-        ),
-    );
-  for (const term of team.history ?? []) {
-    const project = projects.find((p) => p.slug === term.projectSlug);
-    if (project)
-      assignments.push({ project, period: term.period, active: false });
-  }
-  return assignments;
+  return team.history.map((p) => ({
+    id: p.id,
+    period: p.period_name,
+    active: p.status === "active",
+    status: p.status,
+    project: { slug: String(p.project_id), name: p.project_title },
+  }));
 }
-
 export function ProjectHistory({ team, project, period }: Props) {
   const items = assignments(team).filter(
-    (item) => item.project.name !== project?.name || item.period !== period,
+    (item) => item.project.slug !== project?.slug || item.period !== period,
   );
   return (
     <section className={card.panel}>
       <h2>{project ? "Другие проекты команды" : "Проекты команды"}</h2>
-      {items.map(({ period, project, active }) => (
+      {items.map(({ id, period, project, active, status }) => (
         <Link
-          key={project.slug + period}
+          key={id}
           className={card.item}
-          to={`/teams/${team.slug}?${new URLSearchParams({ project: project.slug, period })}`}
+          to={`/teams/${team.slug}?${new URLSearchParams({ project: project.slug, period, assignment: String(id) })}`}
         >
           <div>
             <strong>{period}</strong>
@@ -122,7 +93,11 @@ export function ProjectHistory({ team, project, period }: Props) {
           <span
             className={`${shared.status} ${active ? shared.active : shared.completed}`}
           >
-            {active ? "Активна" : "Завершена"}
+            {active
+              ? "Активна"
+              : status === "paused"
+                ? "Приостановлена"
+                : "Завершена"}
           </span>
         </Link>
       ))}
@@ -131,17 +106,16 @@ export function ProjectHistory({ team, project, period }: Props) {
   );
 }
 
-export function UpcomingMeeting({ team, project, period }: Props) {
-  const meeting = readMeetings().find(
-    (item) =>
-      item.teamSlug === team.slug &&
-      (!project ||
-        (item.projectSlug === project.slug &&
-          project.teamsByPeriod.some(
-            (t) => t.period === period && t.active,
-          ))) &&
-      item.status === "scheduled",
-  );
+export function UpcomingMeeting({ team }: Props) {
+  const date = team.next && new Date(team.next.starts_at);
+  const meeting =
+    date && team.next
+      ? {
+          id: team.next.id,
+          date: dateKey(date),
+          start: date.toTimeString().slice(0, 5),
+        }
+      : null;
   return (
     <section className={card.panel}>
       <h2>Ближайшая встреча</h2>
@@ -167,36 +141,16 @@ export function UpcomingMeeting({ team, project, period }: Props) {
   );
 }
 
-export function TeamRoster({ team, project, period }: Props) {
-  const history = assignments(team);
-  const periods = [...new Set(history.map((item) => item.period))];
-  const [selected, setSelected] = useState(
-    period ?? periods[0] ?? "Осень 2026",
+export function TeamRoster({ team, project }: Props) {
+  const members = [...getRoster(team)].sort((a, b) =>
+    a.name.localeCompare(b.name, "ru"),
   );
-  const members = [...getRoster(team)];
-  if (!project) members.sort((a, b) => a.name.localeCompare(b.name, "ru"));
-  const active =
-    team.active &&
-    (!periods.length ||
-      history.some((item) => item.active && item.period === selected));
   return (
     <section
       className={`${card.panel} ${project ? styles.compactRoster : styles.roster}`}
     >
       <div className={card.header}>
-        <h2>Текущий состав</h2>
-        {!project && periods.length > 0 && (
-          <select
-            className={shared.period}
-            aria-label="Период состава"
-            value={selected}
-            onChange={(e) => setSelected(e.target.value)}
-          >
-            {periods.map((term) => (
-              <option key={term}>{term}</option>
-            ))}
-          </select>
-        )}
+        <h2>{project ? "Состав за период" : "Текущий состав"}</h2>{" "}
       </div>
       <div
         className={`${styles.scroll} ${shared.stacked}`}
@@ -216,7 +170,7 @@ export function TeamRoster({ team, project, period }: Props) {
           </thead>
           <tbody>
             {members.map((member) => (
-              <tr key={member.name}>
+              <tr key={member.membershipId}>
                 <td>{member.name}</td>
                 <td data-label="Группа">{member.group}</td>
                 <td data-label="Роль в команде">{member.role}</td>
@@ -232,9 +186,9 @@ export function TeamRoster({ team, project, period }: Props) {
                 {!project && (
                   <td data-label="Статус">
                     <span
-                      className={`${shared.status} ${active ? shared.active : shared.completed}`}
+                      className={`${shared.status} ${member.current ? shared.active : shared.completed}`}
                     >
-                      {active ? "Активный" : "Завершён"}
+                      {member.current ? "Активный" : "Завершён"}
                     </span>
                   </td>
                 )}

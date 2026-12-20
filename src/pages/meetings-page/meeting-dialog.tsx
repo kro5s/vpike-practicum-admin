@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { dateKey, type Meeting } from "../../data/meetings";
-import { readTeams } from "../../data/teams";
-import { readProjects } from "../../data/projects";
+import { useTeams } from "../../data/teams";
+import { api, useSave, useMe } from "../../data/api";
+import { saveExtras, type MeetingRead } from "../../data/meetings";
 import styles from "./meeting-dialog.module.css";
 
 type Props = {
   meeting?: Meeting;
   onClose: () => void;
-  onSave: (meeting: Meeting) => void;
+  onSave: (date: string) => void;
 };
 
 export function MeetingDialog({ meeting, onClose, onSave }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [teams] = useState(readTeams);
+  const teams = useTeams();
+  const user = useMe();
   const [start, setStart] = useState(meeting?.start ?? "16:00");
   const [end, setEnd] = useState(meeting?.end ?? "17:00");
 
@@ -20,39 +22,26 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
     dialog.current?.showModal();
   }, []);
 
-  function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const team = teams.find((item) => item.slug === data.get("team"));
-    if (!team) return;
-    const project = readProjects().find((item) =>
-      item.teamsByPeriod.some(
-        (term) => term.active && term.teams.includes(team.name),
-      ),
+  const save = useSave(async (data: FormData) => {
+    const date = String(data.get("date"));
+    const payload = {
+      title: String(data.get("title")).trim(),
+      description: String(data.get("description")),
+      starts_at: new Date(date + "T" + start).toISOString(),
+    };
+    const row = await api<MeetingRead>(
+      meeting
+        ? "/meetings/" + meeting.id
+        : "/teams/" + Number(data.get("team")) + "/meetings",
+      meeting ? "PATCH" : "POST",
+      payload,
     );
-    const sameTeam = meeting?.teamSlug === team.slug;
-    onSave({
-      id: meeting?.id ?? crypto.randomUUID(),
-      date: String(data.get("date")),
-      start,
+    saveExtras(user.id, String(row.id), {
+      location: String(data.get("location") ?? "").trim(),
       end,
-      repeatDays: meeting?.repeatDays ?? Number(data.get("repeat")),
-      teamSlug: team.slug,
-      team: team.name,
-      university: team.university,
-      projectSlug: sameTeam ? meeting.projectSlug : (project?.slug ?? ""),
-      project: sameTeam ? meeting.project : (project?.name ?? team.project),
-      curators: sameTeam ? meeting.curators : (project?.curators ?? []),
-      status: "scheduled",
-      mine: meeting?.mine ?? true,
-      location: String(data.get("location")).trim(),
-      previousTasks: sameTeam ? meeting.previousTasks : [],
-      students: sameTeam
-        ? meeting.students
-        : (team.roster?.map(({ name, role }) => ({ name, role })) ?? []),
     });
-  }
-
+    return date;
+  }, onSave);
   return (
     <dialog
       className={styles.dialog}
@@ -60,16 +49,40 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
       onCancel={onClose}
       aria-labelledby="meeting-editor-title"
     >
-      <form onSubmit={save}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(new FormData(e.currentTarget));
+        }}
+      >
         <header>
           <h2 id="meeting-editor-title">
             {meeting ? "Изменить встречу" : "Создать встречу"}
           </h2>
-          <button type="submit">Сохранить и закрыть</button>
+          <button type="submit" disabled={save.isPending}>
+            Сохранить и закрыть
+          </button>
           <button type="button" onClick={onClose}>
             Закрыть
           </button>
         </header>
+        {save.error && <p role="alert">{save.error.message}</p>}
+        <label>
+          Название
+          <input
+            required
+            name="title"
+            maxLength={200}
+            defaultValue={meeting?.title}
+          />
+        </label>
+        <label>
+          Описание
+          <input name="description" defaultValue={meeting?.description} />
+        </label>
+        <small>
+          Время окончания и место сохраняются только в этом браузере.
+        </small>
         <div className={styles.fields}>
           <label>
             Дата встречи
@@ -107,23 +120,17 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
               name="end"
               value={end}
               onChange={(event) => setEnd(event.target.value)}
-              required
             />
           </label>
-          {!meeting && (
-            <label>
-              Повтор
-              <select name="repeat" defaultValue="0">
-                <option value="0">никогда</option>
-                <option value="7">еженедельно</option>
-                <option value="14">каждые две недели</option>
-              </select>
-            </label>
-          )}
         </div>
         <label>
           Команда
-          <select name="team" required defaultValue={meeting?.teamSlug ?? ""}>
+          <select
+            disabled={!!meeting}
+            name="team"
+            required
+            defaultValue={meeting?.teamSlug ?? ""}
+          >
             <option disabled value="">
               Выберите команду
             </option>

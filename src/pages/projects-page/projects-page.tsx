@@ -2,19 +2,18 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { readProjects, writeProjects } from "../../data/projects";
+import { useProjects } from "../../data/projects";
 import type { Project } from "../../data/projects";
 import addIcon from "../../assets/icons/icon-01.svg";
 import { useDocumentTitle } from "../../hooks/use-document-title";
 import { ProjectFormModal } from "./components/project-form-modal";
-import type { ProjectDraft } from "./components/project-form-modal/project-form-modal";
 import searchIcon from "../../assets/icons/student-search.svg";
 import chevronIcon from "../../assets/icons/icon-02.svg";
 import styles from "./projects-page.module.css";
 
 export function ProjectsPage() {
   useDocumentTitle("Проекты");
-  const [projectList, setProjectList] = useState(readProjects);
+  const projectList = useProjects();
   const [search, setSearch] = useState("");
   const [curator, setCurator] = useState("");
   const [status, setStatus] = useState("");
@@ -52,44 +51,6 @@ export function ProjectsPage() {
     setCurator("");
     setStatus("");
     setOnlyMine(false);
-  }
-
-  function saveProject(draft: ProjectDraft) {
-    let nextProjects: Project[];
-
-    if (editor?.mode === "edit") {
-      nextProjects = projectList.map((project) =>
-        project.slug === editor.project.slug
-          ? { ...project, ...draft }
-          : project,
-      );
-    } else {
-      const baseSlug =
-        draft.name
-          .toLocaleLowerCase("ru")
-          .normalize("NFKD")
-          .replace(/[\u0300-\u036f]/g, "")
-          .replace(/[^a-z0-9а-я]+/gi, "-")
-          .replace(/^-|-$/g, "") || "project";
-      const slug = projectList.some((project) => project.slug === baseSlug)
-        ? `${baseSlug}-${Date.now()}`
-        : baseSlug;
-      nextProjects = [
-        ...projectList,
-        {
-          ...draft,
-          slug,
-          teamsCount: 0,
-          currentTeams: [],
-          teamsByPeriod: [],
-          mine: true,
-        },
-      ];
-    }
-
-    setProjectList(nextProjects);
-    writeProjects(nextProjects);
-    setEditor(null);
   }
 
   return (
@@ -223,7 +184,11 @@ export function ProjectsPage() {
                     <span
                       className={`${styles.status} ${project.active ? styles.active : styles.completed}`}
                     >
-                      {project.active ? "Активный" : "Завершён"}
+                      {project.status === "continuing"
+                        ? "Продолжающийся"
+                        : project.active
+                          ? "Активный"
+                          : "Завершён"}
                     </span>
                   </td>
                 </tr>
@@ -236,7 +201,7 @@ export function ProjectsPage() {
         <ProjectFormModal
           project={editor.mode === "edit" ? editor.project : undefined}
           onClose={() => setEditor(null)}
-          onSave={saveProject}
+          onSave={() => setEditor(null)}
         />
       )}
     </div>

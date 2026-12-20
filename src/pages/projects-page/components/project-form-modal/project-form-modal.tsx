@@ -1,59 +1,52 @@
 import { FormDialog } from "./form-dialog";
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
-import { readProjects, type Project } from "../../../../data/projects";
+import { api, useSave, useList, type Account } from "../../../../data/api";
+import { type Project } from "../../../../data/projects";
 import styles from "./project-form-modal.module.css";
-
-export type ProjectDraft = Pick<
-  Project,
-  "name" | "description" | "expectedResult" | "curators" | "active"
->;
 
 type Props = {
   project?: Project;
   onClose: () => void;
-  onSave: (draft: ProjectDraft) => void;
+  onSave: () => void;
 };
-
-function parseCurators(value: string) {
-  return [
-    ...new Set(
-      value
-        .split(/[,;\n]/)
-        .map((name) => name.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
 
 export function ProjectFormModal({ project, onClose, onSave }: Props) {
   const [expanded, setExpanded] = useState(false);
-  const [curators] = useState(() =>
-    [...new Set(readProjects().flatMap((p) => p.curators))].sort((a, b) =>
-      a.localeCompare(b, "ru"),
-    ),
+  const curators = useList<Account>(
+    "/accounts?system_role=curator&is_active=true",
   );
-
+  const save = useSave(
+    (payload: object) =>
+      api(
+        project ? "/projects/" + project.slug : "/projects",
+        project ? "PATCH" : "POST",
+        payload,
+      ),
+    onSave,
+  );
   const form = useForm({
     defaultValues: {
       name: project?.name ?? "",
       description: project?.description ?? "",
       expectedResult: project?.expectedResult ?? "",
-      curators: project?.curators.join("; ") ?? "",
-      active: project?.active ?? true,
+      curators: project?.curatorIds ?? [],
+      status: project?.status ?? "active",
     },
     onSubmit: ({ value }) =>
-      onSave({
-        name: value.name.trim(),
+      save.mutate({
+        title: value.name.trim(),
         description: value.description.trim(),
-        expectedResult: value.expectedResult.trim(),
-        curators: parseCurators(value.curators),
-        active: value.active,
+        expected_result: value.expectedResult.trim(),
+        status: value.status,
+        curator_ids: value.curators,
       }),
   });
 
   return (
     <FormDialog
+      error={save.error}
+      pending={save.isPending}
       title={project ? "Редактировать проект" : "Новый проект"}
       submit={project ? "Сохранить" : "Создать"}
       onClose={onClose}
@@ -68,6 +61,7 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
             Название
             <input
               required
+              maxLength={200}
               name={field.name}
               value={field.state.value}
               onBlur={field.handleBlur}
@@ -82,7 +76,6 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
           <label>
             Описание
             <textarea
-              required
               name={field.name}
               value={field.state.value}
               onBlur={field.handleBlur}
@@ -97,7 +90,6 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
           <label>
             Ожидаемый результат
             <textarea
-              required
               name={field.name}
               value={field.state.value}
               onBlur={field.handleBlur}
@@ -107,19 +99,20 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
           </label>
         )}
       </form.Field>
-      <form.Field name="active">
+      <form.Field name="status">
         {(field) => (
           <label>
             Статус
             <select
               name={field.name}
-              value={field.state.value ? "active" : "completed"}
+              value={field.state.value}
               onBlur={field.handleBlur}
               onChange={(event) =>
-                field.handleChange(event.target.value === "active")
+                field.handleChange(event.target.value as Project["status"])
               }
             >
               <option value="active">Активный</option>
+              <option value="continuing">Продолжающийся</option>
               <option value="completed">Завершен</option>
             </select>
           </label>
@@ -134,10 +127,16 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
               className={styles.curators}
               rows={1}
               name={field.name}
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(event) => field.handleChange(event.target.value)}
-              placeholder="ФИО, разделяя запятыми"
+              readOnly
+              onClick={() => setExpanded(true)}
+              value={field.state.value
+                .map(
+                  (id) =>
+                    curators.find((c) => c.id === id)?.full_name ??
+                    "Недоступный куратор #" + id,
+                )
+                .join("; ")}
+              placeholder="Выберите кураторов"
             />
             <button
               type="button"
@@ -148,26 +147,31 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
             />
             {expanded && (
               <div className={styles.options}>
-                {curators.map((name) => {
-                  const selected = parseCurators(field.state.value);
-                  return (
-                    <label key={name}>
-                      <input
-                        type="checkbox"
-                        checked={selected.includes(name)}
-                        onChange={(e) =>
-                          field.handleChange(
-                            (e.target.checked
-                              ? [...selected, name]
-                              : selected.filter((item) => item !== name)
-                            ).join("; "),
-                          )
-                        }
-                      />
-                      {name}
-                    </label>
-                  );
-                })}
+                {[
+                  ...curators,
+                  ...field.state.value
+                    .filter((id) => !curators.some((c) => c.id === id))
+                    .map((id) => ({
+                      id,
+                      full_name: "Недоступный куратор #" + id,
+                      email: "",
+                    })),
+                ].map(({ id, full_name, email }) => (
+                  <label key={id}>
+                    <input
+                      type="checkbox"
+                      checked={field.state.value.includes(id)}
+                      onChange={(e) =>
+                        field.handleChange(
+                          e.target.checked
+                            ? [...field.state.value, id]
+                            : field.state.value.filter((n) => n !== id),
+                        )
+                      }
+                    />
+                    {full_name} {email}
+                  </label>
+                ))}
               </div>
             )}
           </div>

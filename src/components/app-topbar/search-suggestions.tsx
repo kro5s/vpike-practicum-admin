@@ -3,7 +3,7 @@ import {
   categories,
   categoryIds,
   descriptionExcerpt,
-  searchDirectory,
+  useSuggestions,
 } from "../../data/search";
 import styles from "./app-topbar.module.css";
 
@@ -14,27 +14,32 @@ export function SearchSuggestions({
   query: string;
   onSelect: () => void;
 }) {
-  const results = searchDirectory(query);
+  const { data: results, error } = useSuggestions(query);
+  if (!results)
+    return (
+      <div className={styles.suggestions} role="status">
+        {error?.message ?? "Поиск…"}
+      </div>
+    );
   const groups = {
-    students: results.students.slice(0, 3).map((student) => ({
+    students: results.students.items.slice(0, 3).map((student) => ({
       href: `/students/${student.id}`,
-      name: student.name,
-      description: `${student.university} · гр. ${student.group} · ${student.team}`,
+      name: student.full_name,
+      description: student.study_group,
       status: null,
     })),
-    teams: results.teams.slice(0, 2).map((team) => ({
-      href: `/teams/${team.slug}`,
+    teams: results.teams.items.slice(0, 2).map((team) => ({
+      href: `/teams/${team.id}`,
       name: team.name,
-      description: team.project,
-      status: team.active ? "Активна" : "Неактивна",
-      active: team.active,
+      description: "",
+      status: null,
     })),
-    projects: results.projects.slice(0, 2).map((project) => ({
-      href: `/projects/${project.slug}`,
-      name: project.name,
+    projects: results.projects.items.slice(0, 2).map((project) => ({
+      href: `/projects/${project.id}`,
+      name: project.title,
       description: descriptionExcerpt(project.description, query),
-      status: project.active ? "Активный" : "Завершён",
-      active: project.active,
+      status: project.status !== "completed" ? "Активный" : "Завершён",
+      active: project.status !== "completed",
     })),
   };
   const ids = categoryIds.filter((id) => groups[id].length);
@@ -45,13 +50,13 @@ export function SearchSuggestions({
         <section key={id}>
           <div className={styles.groupTitle}>
             <h2>
-              {categories[id]} {results[id].length}
+              {categories[id]} {results[id].total}
             </h2>
             <Link
               onClick={onSelect}
               to={`/search?${new URLSearchParams({ q: query.trim(), tab: id })}`}
             >
-              все {results[id].length} →
+              все {results[id].total} →
             </Link>
           </div>
           {groups[id].map((item) => (

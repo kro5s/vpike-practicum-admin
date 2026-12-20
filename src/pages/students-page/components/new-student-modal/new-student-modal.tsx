@@ -1,66 +1,90 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { readStudents, type Student } from "../../../../data/students";
+import { useQuery } from "@tanstack/react-query";
+import {
+  api,
+  collect,
+  useSave,
+  useUniversities,
+  type University,
+} from "../../../../data/api";
+import { type StudentRead, type Student } from "../../../../data/students";
 import { FormDialog } from "../../../projects-page/components/project-form-modal/form-dialog";
 import styles from "./new-student-modal.module.css";
 
 type Props = {
   student?: Student;
   onClose: () => void;
-  onSave: (student: Student) => void;
+  onSave: () => void;
 };
-
-const exampleName = "Иванов Алексей Сергеевич";
-const exampleMatches = [
-  { university: "НИУ ВШЭ", group: "БПИ-231" },
-  { university: "УрГЭУ", group: "ПИ-23-1" },
-];
 
 export function StudentFormModal({ student, onClose, onSave }: Props) {
   const navigate = useNavigate();
-  const [students] = useState(readStudents);
-  const [last, first, ...middle] = (student?.name ?? exampleName).split(" ");
-  const [lastName, setLastName] = useState(last);
-  const [firstName, setFirstName] = useState(first);
-  const [patronymic, setPatronymic] = useState(middle.join(" "));
+  const universities = useUniversities();
+  const [last, first = "", ...middle] = (student?.name ?? "").split(" ");
+  const [lastName, setLastName] = useState(student?.last ?? last);
+  const [firstName, setFirstName] = useState(student?.first ?? first);
+  const [patronymic, setPatronymic] = useState(
+    student?.middle ?? middle.join(" "),
+  );
+  const [adding, setAdding] = useState(!universities.length);
+  const createUniversity = useSave(
+    (name: string) => api<University>("/universities", "POST", { name }),
+    () => setAdding(false),
+  );
   const name = [lastName, firstName, patronymic]
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" ");
-  const matches = student
-    ? []
-    : students.filter(
-        (item) =>
-          item.name.toLocaleLowerCase("ru") === name.toLocaleLowerCase("ru"),
-      );
-  const possibleMatches: (Pick<Student, "university" | "group"> & {
-    id?: number;
-  })[] =
-    !student && !matches.length && name === exampleName
-      ? exampleMatches
-      : matches;
-
+  const duplicates = useQuery({
+    queryKey: ["api", "duplicates", name, student?.id],
+    enabled: !!(firstName.trim() && lastName.trim()),
+    queryFn: ({ signal }) =>
+      collect<StudentRead & { university: University }>(
+        "/students/duplicates/search?full_name=" +
+          encodeURIComponent(name) +
+          (student ? "&exclude_id=" + student.id : ""),
+        signal,
+      ),
+  });
+  const possibleMatches = duplicates.data ?? [];
+  const save = useSave(
+    (values: FormData) =>
+      api(
+        "/students" +
+          (student ? "/" + student.id : "") +
+          (possibleMatches.length ? "?allow_duplicate=true" : ""),
+        student ? "PATCH" : "POST",
+        {
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          middle_name: patronymic.trim() || null,
+          study_group: String(values.get("group")).trim(),
+          university_id: Number(values.get("university")),
+        },
+      ),
+    onSave,
+  );
   return (
     <FormDialog
       className={styles.modal}
       title={student ? "Редактировать" : "Новый студент"}
       onClose={onClose}
+      error={save.error ?? duplicates.error ?? createUniversity.error}
+      pending={save.isPending || duplicates.isFetching || adding}
       submit={
-        student
-          ? "Сохранить"
-          : possibleMatches.length
-            ? "Всё равно создать новую карточку"
+        possibleMatches.length
+          ? student
+            ? "Всё равно сохранить"
+            : "Всё равно создать новую карточку"
+          : student
+            ? "Сохранить"
             : "Создать"
       }
       onSubmit={(event) => {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
-        onSave({
-          ...(student ?? { id: Date.now(), team: "—", role: "—", terms: [] }),
-          name,
-          university: String(values.get("university") || "—"),
-          group: String(values.get("group")).trim() || "—",
-        });
+        save.mutate(values);
       }}
     >
       <div className={styles.fields}>
@@ -94,20 +118,51 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
         </label>
         <label>
           Вуз
-          <select name="university" defaultValue={student?.university ?? ""}>
+          <select
+            required
+            name="university"
+            key={createUniversity.data?.id}
+            defaultValue={
+              createUniversity.data?.id ?? student?.universityId ?? ""
+            }
+          >
             <option value=""></option>
-            <option>УРФУ</option>
-            <option>НИУ ВШЭ</option>
-            <option>УрГЭУ</option>
+            {universities.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
           </select>
         </label>
         <label>
           Группа
           <input
+            required
             name="group"
             defaultValue={student?.group === "—" ? "" : student?.group}
           />
         </label>
+        <button type="button" onClick={() => setAdding(!adding)}>
+          {adding ? "Отмена" : "+ Добавить вуз"}
+        </button>
+        {adding && (
+          <label>
+            Новый вуз
+            <input name="newUniversity" maxLength={300} />
+            <button
+              type="button"
+              disabled={createUniversity.isPending}
+              onClick={(e) => {
+                const value = String(
+                  new FormData(e.currentTarget.form!).get("newUniversity"),
+                ).trim();
+                if (value) createUniversity.mutate(value);
+              }}
+            >
+              Добавить
+            </button>
+          </label>
+        )}
       </div>
       {possibleMatches.length > 0 && (
         <section className={styles.matches}>
@@ -118,14 +173,14 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
             <span>Группа</span>
           </div>
           {possibleMatches.map((match) => (
-            <div className={styles.matchRow} key={match.id ?? match.university}>
+            <div className={styles.matchRow} key={match.id}>
               <span>
                 {lastName}
                 <br />
                 {firstName} {patronymic}
               </span>
-              <span>{match.university}</span>
-              <span>{match.group}</span>
+              <span>{match.university.name}</span>
+              <span>{match.study_group}</span>
               <button
                 type="button"
                 onClick={() => {

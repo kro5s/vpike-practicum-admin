@@ -1,7 +1,8 @@
-import { readStudents } from "./students";
-import { readTeams } from "./teams";
-import { readProjects } from "./projects";
-
+import { useQuery } from "@tanstack/react-query";
+import { api, collect, type Page } from "./api";
+import { studentView, type StudentRead, type StudentRow } from "./students";
+import { teamView, type TeamRow } from "./teams";
+import type { ProjectRead } from "./projects";
 export const categories = {
   students: "Студенты",
   teams: "Команды",
@@ -11,22 +12,55 @@ export const categories = {
 export type Category = keyof typeof categories;
 export const categoryIds = Object.keys(categories) as Category[];
 
-export function searchDirectory(query: string) {
-  const normalized = query.trim().toLocaleLowerCase("ru");
-  if (normalized.length < 2) return { students: [], teams: [], projects: [] };
-  const matches = (...fields: string[]) =>
-    fields.join(" ").toLocaleLowerCase("ru").includes(normalized);
+type Search = {
+  students: Page<StudentRead>;
+  teams: Page<{ id: number; name: string }>;
+  projects: Page<ProjectRead>;
+};
+export function useSuggestions(value: string) {
+  const q = value.trim();
+  return useQuery({
+    queryKey: ["api", "search", q],
+    enabled: q.length >= 2,
+    queryFn: ({ signal }) =>
+      api<Search>(
+        "/search?limit=3&q=" + encodeURIComponent(q),
+        "GET",
+        undefined,
+        signal,
+      ),
+  });
+}
+export function useDirectory(value: string) {
+  const q = value.trim();
+  const query = useQuery({
+    queryKey: ["api", "directory", q],
+    enabled: q.length >= 2,
+    queryFn: async ({ signal }) => {
+      const suffix = "?q=" + encodeURIComponent(q);
+      const [students, teams, projects] = await Promise.all([
+        collect<StudentRow>("/pages/students" + suffix, signal),
+        collect<TeamRow>("/pages/teams" + suffix, signal),
+        collect<ProjectRead>("/pages/projects" + suffix, signal),
+      ]);
+      return {
+        students: students.map(studentView),
+        teams: teams.map(teamView),
+        projects: projects.map((p) => ({
+          slug: String(p.id),
+          name: p.title,
+          description: p.description,
+          active: p.status !== "completed",
+        })),
+      };
+    },
+  });
   return {
-    students: readStudents().filter((s) =>
-      matches(s.name, s.university, s.group, s.team, s.role),
-    ),
-    teams: readTeams().filter((t) => matches(t.name, t.university, t.project)),
-    projects: readProjects().filter((p) =>
-      matches(p.name, p.description, ...p.curators),
-    ),
+    ...(query.data ?? { students: [], teams: [], projects: [] }),
+    loading: query.isFetching,
+    error: query.error,
   };
 }
-
 export function descriptionExcerpt(description: string, query: string) {
   const index = description
     .toLocaleLowerCase("ru")

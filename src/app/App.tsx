@@ -1,3 +1,5 @@
+import { QueryBoundary } from "./QueryBoundary";
+import { useMe } from "../data/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { StudentsPage } from "../pages/students-page";
@@ -16,20 +18,31 @@ import { SearchPage } from "../pages/search-page";
 import { StatisticsPage } from "../pages/statistics-page";
 import { AuthProvider, useAuth } from "../components/auth-provider";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 30000, retry: false } },
+});
 
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
-          <AppRoutes />
+          <QueryBoundary>
+            <AppRoutes />
+          </QueryBoundary>
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>
   );
 }
 
+function EmployeeRegistration() {
+  return useMe().system_role === "admin" ? (
+    <RegistrationPage />
+  ) : (
+    <Navigate to="/profile" replace />
+  );
+}
 function AppRoutes() {
   const { isAuthenticated } = useAuth();
   const protectedPage = (page: React.ReactNode) =>
@@ -40,7 +53,10 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={guestPage(<LoginPage />)} />
-      <Route path="/register" element={guestPage(<RegistrationPage />)} />
+      <Route
+        path="/register"
+        element={protectedPage(<EmployeeRegistration />)}
+      />
       <Route path="/" element={protectedPage(<HomePage />)} />
       <Route
         path="/meetings/:meetingId"

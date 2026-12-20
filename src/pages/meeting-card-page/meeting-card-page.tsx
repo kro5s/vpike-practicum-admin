@@ -1,54 +1,50 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import {
-  Navigate,
-  useLocation,
-  useNavigate,
-  useParams,
-} from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
 import {
-  meetingsOn,
-  readMeetings,
-  saveMeeting,
+  saveExtras,
+  useMeeting,
+  type MeetingRead,
   statusLabels,
   type Meeting,
   type MeetingTask,
 } from "../../data/meetings";
-import { readTeams } from "../../data/teams";
-import { readProjects } from "../../data/projects";
+import { useTeam } from "../../data/teams";
+import { api, useSave, useMe } from "../../data/api";
 import { useDocumentTitle } from "../../hooks/use-document-title";
-import { TeamProject } from "../team-card-page/team-project";
+
 import { MeetingDialog } from "../meetings-page/meeting-dialog";
 import calendar from "../meetings-page/meetings-page.module.css";
 import styles from "./meeting-card-page.module.css";
 
 export function MeetingCardPage() {
   const { meetingId = "" } = useParams();
-  const meetings = readMeetings();
-  const [, occurrence] = meetingId.split("~");
-  const meeting =
-    meetings.find((item) => item.id === meetingId) ??
-    (occurrence &&
-      meetingsOn(meetings, occurrence).find((item) => item.id === meetingId));
-
-  return meeting ? (
-    <MeetingDrawer key={meeting.id} initial={meeting} />
-  ) : (
-    <Navigate to="/meetings" replace />
+  const meeting = useMeeting(Number(meetingId));
+  const team = useTeam(Number(meeting.teamSlug));
+  return (
+    <MeetingDrawer
+      key={
+        meeting.id +
+        meeting.date +
+        meeting.start +
+        meeting.title +
+        meeting.description +
+        meeting.location +
+        meeting.end
+      }
+      initial={{ ...meeting, students: team.roster }}
+    />
   );
 }
-
 function MeetingDrawer({ initial }: { initial: Meeting }) {
   const navigate = useNavigate();
   const { state } = useLocation();
   const drawer = useRef<HTMLDialogElement>(null);
   const [meeting, setMeeting] = useState(initial);
   const [editing, setEditing] = useState(false);
-  const [teams] = useState(readTeams);
-  const [projects] = useState(readProjects);
-  const team = teams.find((item) => item.slug === meeting.teamSlug);
-  const project = projects.find((item) => item.slug === meeting.projectSlug);
+  const user = useMe();
   const { status, previousTasks, tasks = [], attendance = {} } = meeting;
   const started = status === "inProgress";
   const recorded = started || status === "completed";
@@ -62,12 +58,45 @@ function MeetingDrawer({ initial }: { initial: Meeting }) {
     navigate("/meetings", { state: { mode: state?.mode, date: meeting.date } });
   }
 
-  function save(next: Meeting) {
-    saveMeeting(next);
+  const client = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => api("/meetings/" + meeting.id, "DELETE"),
+    onSuccess: () => {
+      close();
+      void client.invalidateQueries({ queryKey: ["api"], refetchType: "none" });
+      client.removeQueries({ queryKey: ["api", "/meetings/" + meeting.id] });
+    },
+  });
+  const room = useSave(
+    () => api<MeetingRead>("/meetings/" + meeting.id + "/ktalk-room", "PUT"),
+    (row) => setMeeting((m) => ({ ...m, ktalk: row.ktalk_url })),
+  );
+  function store(next: Meeting) {
+    const { status, minutes, location, attendance, tasks, previousTasks } =
+      next;
+    saveExtras(user.id, next.id, {
+      status,
+      minutes,
+      location,
+      attendance,
+      tasks,
+      previousTasks,
+    });
     setMeeting(next);
-    setEditing(false);
   }
-
+  const finish = useSave(
+    async (next: Meeting) => {
+      if (next.description !== initial.description)
+        await api("/meetings/" + meeting.id, "PATCH", {
+          description: next.description,
+        });
+      return next;
+    },
+    (next) => {
+      store(next);
+      close();
+    },
+  );
   function addTask(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -113,17 +142,9 @@ function MeetingDrawer({ initial }: { initial: Meeting }) {
     <>
       <AppSidebar />
       <AppTopbar />
-      {team && project ? (
-        <TeamProject
-          team={team}
-          project={project}
-          period={project.teamsByPeriod[0]?.period ?? "Осень 2026"}
-        />
-      ) : (
-        <main className={calendar.main}>
-          <h1>{meeting.team}</h1>
-        </main>
-      )}
+      <main className={calendar.main}>
+        <h1>{meeting.team}</h1>
+      </main>
       <dialog
         ref={drawer}
         className={styles.drawer}
@@ -140,7 +161,7 @@ function MeetingDrawer({ initial }: { initial: Meeting }) {
                 <button
                   type="button"
                   className={styles.primary}
-                  onClick={() => save({ ...meeting, status: "inProgress" })}
+                  onClick={() => store({ ...meeting, status: "inProgress" })}
                 >
                   Начать встречу
                 </button>
@@ -149,7 +170,7 @@ function MeetingDrawer({ initial }: { initial: Meeting }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => save({ ...meeting, status: "canceled" })}
+                  onClick={() => store({ ...meeting, status: "canceled" })}
                 >
                   Отменить
                 </button>
@@ -159,7 +180,7 @@ function MeetingDrawer({ initial }: { initial: Meeting }) {
               <button
                 type="button"
                 className={styles.primary}
-                onClick={() => save({ ...meeting, status: "scheduled" })}
+                onClick={() => store({ ...meeting, status: "scheduled" })}
               >
                 Восстановить
               </button>
@@ -167,10 +188,10 @@ function MeetingDrawer({ initial }: { initial: Meeting }) {
             {started && (
               <button
                 type="button"
+                disabled={finish.isPending}
                 className={styles.primary}
                 onClick={() => {
-                  save({ ...meeting, status: "completed" });
-                  close();
+                  finish.mutate({ ...meeting, status: "completed" });
                 }}
               >
                 Сохранить и закрыть
@@ -180,9 +201,20 @@ function MeetingDrawer({ initial }: { initial: Meeting }) {
               Закрыть
             </button>
           </div>
+          <small>
+            Статус, время окончания, место, задачи, протокол и посещаемость
+            сохраняются только в этом браузере.
+          </small>
+          {(finish.error || room.error || remove.error) && (
+            <p role="alert">
+              {(finish.error ?? room.error ?? remove.error)?.message}
+            </p>
+          )}
           <div className={styles.titleRow}>
             <div>
-              <h1 id="meeting-title">{meeting.team}</h1>
+              <h1 id="meeting-title">
+                {meeting.title} · {meeting.team}
+              </h1>
               <p>{meeting.project}</p>
             </div>
             <span className={`${calendar.status} ${calendar[status]}`}>
@@ -203,22 +235,29 @@ function MeetingDrawer({ initial }: { initial: Meeting }) {
               <input type="time" value={meeting.end} readOnly />
             </label>
           </div>
-          {recorded && (
-            <label>
-              Описание
-              {started ? (
-                <input
-                  value={meeting.description ?? ""}
-                  onChange={(event) =>
-                    setMeeting({ ...meeting, description: event.target.value })
-                  }
-                />
-              ) : (
-                <span>{meeting.description || "—"}</span>
-              )}
-            </label>
-          )}
+          <label>
+            Описание
+            {started ? (
+              <input
+                value={meeting.description ?? ""}
+                onChange={(event) =>
+                  setMeeting({ ...meeting, description: event.target.value })
+                }
+              />
+            ) : (
+              <span>{meeting.description || "—"}</span>
+            )}
+          </label>
           <div className={styles.location}>
+            {meeting.ktalk ? (
+              <a href={meeting.ktalk} target="_blank" rel="noreferrer">
+                Контур.Толк
+              </a>
+            ) : (
+              <button disabled={room.isPending} onClick={() => room.mutate()}>
+                Создать комнату Контур.Толк
+              </button>
+            )}
             <h2>Место проведения</h2>
             {started ? (
               <input
@@ -341,11 +380,22 @@ function MeetingDrawer({ initial }: { initial: Meeting }) {
               {!meeting.students.length && <li>Состав команды не указан.</li>}
             </ul>
           </section>
+          <div className={styles.actions}>
+            <button
+              disabled={remove.isPending}
+              onClick={() => {
+                if (confirm("Удалить встречу для всех участников?"))
+                  remove.mutate();
+              }}
+            >
+              Удалить встречу
+            </button>
+          </div>
         </div>
         {editing && (
           <MeetingDialog
             meeting={meeting}
-            onSave={save}
+            onSave={() => setEditing(false)}
             onClose={() => setEditing(false)}
           />
         )}

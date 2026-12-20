@@ -46,6 +46,7 @@ export function AppTopbar({ value = "", onChange }: Props) {
         <input
           aria-label="Поиск по проектам, командам, студентам"
           placeholder="Поиск по проектам, командам, студентам..."
+          maxLength={200}
           autoComplete="off"
           value={query}
           aria-controls={showSuggestions ? "search-suggestions" : undefined}

@@ -2,20 +2,15 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { readProjects, writeProjects, type Project } from "../../data/projects";
-import { readTeams } from "../../data/teams";
+import { useProjects, useAssignments } from "../../data/projects";
+import { useTeams } from "../../data/teams";
+import { useMeetings } from "../../data/meetings";
 import { AssignTeamDialog } from "./assign-team-dialog";
 import addIcon from "../../assets/icons/icon-01.svg";
 import searchIcon from "../../assets/icons/student-search.svg";
 import chevronIcon from "../../assets/icons/icon-02.svg";
 import styles from "./home-page.module.css";
 import { useDocumentTitle } from "../../hooks/use-document-title";
-
-const nextMeetingByTeam: Record<string, [string, string]> = {
-  datapulse: ["вт, 13 окт", "16:00"],
-  architects: ["ср, 14 окт", "12:30"],
-  cloudnine: ["пт, 16 окт", "11:00"],
-};
 
 function teamCount(count: number) {
   switch (new Intl.PluralRules("ru").select(count)) {
@@ -37,33 +32,53 @@ export function HomePage() {
   const [status, setStatus] = useState("");
   const [onlyMine, setOnlyMine] = useState(false);
   const [isAssigning, setIsAssigning] = useState(false);
-  const [teams] = useState(readTeams);
-  const [projects, setProjects] = useState(readProjects);
-
-  const rows = projects.flatMap((project) =>
-    project.teamsByPeriod
-      .filter((term) => term.active === project.active)
-      .flatMap((term) =>
-        teams
-          .filter(
-            (team) =>
-              term.teams.includes(team.name) && (!term.active || team.active),
-          )
-          .map((team) => ({
-            team,
-            project,
-            term,
-            curators: project.curators,
-            nextMeeting: term.active ? nextMeetingByTeam[team.slug] : undefined,
-            continuing:
-              term.active &&
-              project.teamsByPeriod.some(
-                (previous) =>
-                  !previous.active && previous.teams.includes(team.name),
-              ),
-          })),
-      ),
-  );
+  const teams = useTeams();
+  const projects = useProjects();
+  const assignments = useAssignments();
+  // Keep the query key stable while Suspense retries the first render.
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const meetings = useMeetings({ starts_from: startOfToday.toISOString() });
+  const rows = assignments.flatMap((a) => {
+    const team = teams.find((t) => Number(t.slug) === a.team_id);
+    const project = projects.find((p) => Number(p.slug) === a.project_id);
+    if (!team || !project) return [];
+    const term = {
+      id: a.id,
+      period: a.period_name,
+      status: a.status,
+      active: a.status === "active",
+    };
+    const next =
+      term.active &&
+      meetings.find(
+        (m) =>
+          m.teamSlug === team.slug &&
+          m.status === "scheduled" &&
+          m.date >= a.starts_on &&
+          (!a.ends_on || m.date <= a.ends_on) &&
+          new Date(m.date + "T" + m.start).getTime() >= Date.now(),
+      );
+    return [
+      {
+        team,
+        project,
+        term,
+        curators: project.curators,
+        continuing: project.status === "continuing",
+        nextMeeting: next
+          ? [
+              new Date(next.date + "T12:00").toLocaleDateString("ru", {
+                weekday: "short",
+                day: "numeric",
+                month: "short",
+              }),
+              next.start,
+            ]
+          : undefined,
+      },
+    ];
+  });
   const periods = [...new Set(rows.map((row) => row.term.period))];
   const curators = [...new Set(rows.flatMap((row) => row.curators))].sort(
     (a, b) => a.localeCompare(b, "ru"),
@@ -76,7 +91,7 @@ export function HomePage() {
         (!query || text.includes(query)) &&
         (!projectSlug || project.slug === projectSlug) &&
         (!curator || assigned.includes(curator)) &&
-        (!status || term.active === (status === "active")) &&
+        (!status || term.status === status) &&
         (!onlyMine || project.mine) &&
         (period === "Все периоды" || period === term.period)
       );
@@ -92,12 +107,7 @@ export function HomePage() {
     setOnlyMine(false);
   }
 
-  function saveAssignment(updated: Project) {
-    const next = projects.map((project) =>
-      project.slug === updated.slug ? updated : project,
-    );
-    writeProjects(next);
-    setProjects(next);
+  function saveAssignment() {
     setIsAssigning(false);
     resetFilters();
   }
@@ -151,13 +161,11 @@ export function HomePage() {
               onChange={(event) => setProjectSlug(event.target.value)}
             >
               <option value="">Все проекты</option>
-              {projects
-                .filter((project) => project.teamsByPeriod.length > 0)
-                .map((project) => (
-                  <option value={project.slug} key={project.slug}>
-                    {project.name}
-                  </option>
-                ))}
+              {projects.map((project) => (
+                <option value={project.slug} key={project.slug}>
+                  {project.name}
+                </option>
+              ))}
             </select>
             <img src={chevronIcon} alt="" />
           </label>
@@ -184,7 +192,8 @@ export function HomePage() {
             >
               <option value="">Любой статус</option>
               <option value="active">Активна</option>
-              <option value="inactive">Завершена</option>
+              <option value="paused">Приостановлена</option>
+              <option value="completed">Завершена</option>
             </select>
             <img src={chevronIcon} alt="" />
           </label>
@@ -237,11 +246,11 @@ export function HomePage() {
                   nextMeeting,
                   continuing,
                 }) => (
-                  <tr key={`${team.slug}:${project.slug}:${term.period}`}>
+                  <tr key={term.id}>
                     <th scope="row">
                       <Link
                         className={styles.teamLink}
-                        to={`/teams/${team.slug}?${new URLSearchParams({ project: project.slug, period: term.period })}`}
+                        to={`/teams/${team.slug}?${new URLSearchParams({ project: project.slug, period: term.period, assignment: String(term.id) })}`}
                       >
                         {team.name}
                       </Link>
@@ -298,7 +307,11 @@ export function HomePage() {
                       <span
                         className={`${styles.status} ${term.active ? styles.active : styles.inactive}`}
                       >
-                        {term.active ? "Активна" : "Завершена"}
+                        {term.active
+                          ? "Активна"
+                          : term.status === "paused"
+                            ? "Приостановлена"
+                            : "Завершена"}
                       </span>
                     </td>
                   </tr>

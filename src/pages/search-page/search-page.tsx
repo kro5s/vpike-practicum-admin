@@ -6,7 +6,7 @@ import {
   categories,
   categoryIds,
   descriptionExcerpt,
-  searchDirectory,
+  useDirectory,
   type Category,
 } from "../../data/search";
 import { useDocumentTitle } from "../../hooks/use-document-title";
@@ -18,7 +18,7 @@ const columns = {
   projects: ["Проект / Описание", "Статус"],
 };
 
-type Results = ReturnType<typeof searchDirectory>;
+type Results = ReturnType<typeof useDirectory>;
 function ResultRows({
   id,
   results,
@@ -80,7 +80,7 @@ export function SearchPage() {
   const query = params.get("q") ?? "";
   const tab = categoryIds.find((id) => id === params.get("tab"));
   useDocumentTitle(query ? `Поиск: ${query}` : "Поиск");
-  const results = searchDirectory(query);
+  const results = useDirectory(query);
   const visible = (tab ? [tab] : categoryIds).filter(
     (id) => results[id].length,
   );
@@ -119,9 +119,12 @@ export function SearchPage() {
         </div>
         {!visible.length && (
           <p className={styles.empty} role="status">
-            {query.trim().length < 2
-              ? "Введите минимум два символа, чтобы начать поиск."
-              : "Совпадений нет."}
+            {results.error?.message ??
+              (results.loading
+                ? "Поиск…"
+                : query.trim().length < 2
+                  ? "Введите минимум два символа, чтобы начать поиск."
+                  : "Совпадений нет.")}
           </p>
         )}
         {visible.map((id) => {

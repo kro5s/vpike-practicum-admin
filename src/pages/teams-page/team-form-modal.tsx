@@ -1,66 +1,120 @@
 import { useState } from "react";
-import { readStudents, studentRole } from "../../data/students";
-import { getRoster, readTeams, type Member, type Team } from "../../data/teams";
+import { useStudents, studentRole } from "../../data/students";
+import { api, useSave, useUniversities, useResource } from "../../data/api";
+import { dateKey } from "../../data/date";
+import { type Member, type TeamDetail as Team } from "../../data/teams";
 import { FormDialog } from "../projects-page/components/project-form-modal/form-dialog";
 import styles from "./teams-page.module.css";
 
 type Props = {
   team?: Team;
   onClose: () => void;
-  onSave: (team: Team) => void;
+  onSave: () => void;
 };
 
-const roles = [
-  "Тимлид",
-  "Аналитик",
-  "Backend",
-  "Frontend",
-  "Дизайнер",
-  "Тестировщик",
-];
-
-export function TeamFormModal({ team, onClose, onSave }: Props) {
-  const [students] = useState(readStudents);
-  const [name, setName] = useState(team?.name ?? "");
-  const [university, setUniversity] = useState(team?.university ?? "");
-  const [query, setQuery] = useState("");
-  const unknownMembers = team
-    ? Math.max(team.members - getRoster(team).length, 0)
-    : 0;
-  const [members, setMembers] = useState<Member[]>(() =>
-    team
-      ? [...getRoster(team)].sort((a, b) => a.name.localeCompare(b.name, "ru"))
-      : [],
+type Membership = {
+  id: number;
+  student_id: number;
+  joined_on: string;
+  role: string;
+};
+export function TeamFormModal(props: Props) {
+  return props.team ? (
+    <ExistingTeamForm {...props} team={props.team} />
+  ) : (
+    <TeamEditor {...props} memberships={[]} />
   );
+}
+function ExistingTeamForm(props: Props & { team: Team }) {
+  const form = useResource<{ members: Membership[] }>(
+    "/teams/" + props.team.slug + "/form",
+  );
+  return <TeamEditor {...props} memberships={form.members} />;
+}
+function TeamEditor({
+  team,
+  onClose,
+  onSave,
+  memberships,
+}: Props & { memberships: Membership[] }) {
+  const students = useStudents();
+  const universities = useUniversities();
+  const roles = useResource<string[]>("/lookups/team-roles");
+  const [name, setName] = useState(team?.name ?? "");
+  const [university, setUniversity] = useState(
+    String(team?.universityId ?? ""),
+  );
+  const [query, setQuery] = useState("");
+  const [original] = useState<Member[]>(() =>
+    memberships.map((m) => {
+      const student = students.find((s) => s.id === m.student_id);
+      if (!student)
+        throw new Error(
+          "Не удалось найти участника команды. Обновите список студентов.",
+        );
+      return {
+        membershipId: m.id,
+        studentId: student.id,
+        name: student.name,
+        group: student.group,
+        university: student.university,
+        role: m.role,
+        current: true,
+        practices: [],
+      };
+    }),
+  );
+  const [members, setMembers] = useState<Member[]>(original);
+  const save = useSave(async () => {
+    const today = team?.asOf ?? dateKey(new Date());
+    const fields = {
+      name: name.trim(),
+      university_id: Number(university) || null,
+    };
+    const additions = members
+      .filter((m) => !original.some((o) => o.studentId === m.studentId))
+      .map((m) => ({
+        student_id: m.studentId,
+        role: m.role,
+        joined_on: today,
+      }));
+    if (!team) return api("/teams", "POST", { ...fields, members: additions });
+    const changes = original
+      .map((m) => {
+        const member = members.find((n) => n.studentId === m.studentId);
+        if (!member) return { id: m.membershipId, left_on: today };
+        if (member.role !== m.role)
+          return { id: m.membershipId, role: member.role };
+      })
+      .filter(Boolean);
+    return api("/teams/" + team.slug, "PATCH", {
+      ...fields,
+      new_members: additions,
+      member_updates: changes,
+    });
+  }, onSave);
   const search = query.trim().toLocaleLowerCase("ru");
   const results = search
     ? students.filter(
         (student) =>
+          (!university || student.universityId === Number(university)) &&
           `${student.name} ${student.group}`
             .toLocaleLowerCase("ru")
-            .includes(search) && !members.some((m) => m.name === student.name),
+            .includes(search) &&
+          !members.some((m) => m.studentId === student.id),
       )
     : [];
   return (
     <FormDialog
+      pending={save.isPending}
+      error={save.error}
       className={members.length ? styles.edit : styles.create}
       title={team ? "Редактировать" : "Новая команда"}
       submit={team ? "Сохранить" : "Создать"}
       onClose={onClose}
       onSubmit={(event) => {
         event.preventDefault();
-        onSave({
-          ...(team ?? {
-            slug: crypto.randomUUID(),
-            active: true,
-            mine: true,
-            project: "—",
-          }),
-          name: name.trim(),
-          university,
-          roster: members,
-          members: members.length + unknownMembers,
-        });
+        save.mutate();
       }}
     >
       <label>
@@ -71,14 +125,6 @@ export function TeamFormModal({ team, onClose, onSave }: Props) {
           placeholder="Введите название команды"
           value={name}
           onChange={(e) => {
-            const duplicate = readTeams().some(
-              (item) =>
-                item.slug !== team?.slug &&
-                item.name.toLowerCase() === e.target.value.trim().toLowerCase(),
-            );
-            e.target.setCustomValidity(
-              duplicate ? "Команда с таким названием уже существует" : "",
-            );
             setName(e.target.value);
           }}
         />
@@ -86,16 +132,15 @@ export function TeamFormModal({ team, onClose, onSave }: Props) {
       <label>
         Вуз
         <select
-          required
           value={university}
           onChange={(e) => setUniversity(e.target.value)}
         >
-          <option value="" disabled>
-            Выберите вуз из списка
-          </option>
-          <option>НИУ ВШЭ</option>
-          <option>УрГЭУ</option>
-          <option>УрФУ</option>
+          <option value="">Без вуза</option>
+          {universities.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.name}
+            </option>
+          ))}
         </select>
       </label>
       <label>
@@ -118,9 +163,12 @@ export function TeamFormModal({ team, onClose, onSave }: Props) {
                     setMembers([
                       ...members,
                       {
+                        studentId: student.id,
+                        current: true,
+                        university: student.university,
                         name: student.name,
                         group: student.group,
-                        role: student.role === "—" ? "Тимлид" : student.role,
+                        role: roles[0] ?? "member",
                         practices: [],
                       },
                     ]);
@@ -146,10 +194,10 @@ export function TeamFormModal({ team, onClose, onSave }: Props) {
             <span>Роль</span>
           </div>
           {members.map((member) => (
-            <div key={member.name}>
+            <div key={member.studentId}>
               <span>{member.name}</span>
               <span>
-                <small>{university}</small>
+                <small>{member.university}</small>
                 {member.group}
               </span>
               <select
@@ -180,8 +228,10 @@ export function TeamFormModal({ team, onClose, onSave }: Props) {
           ))}
         </div>
       )}
-      {unknownMembers > 0 && (
-        <small>Участники без данных о составе — {unknownMembers}</small>
+      {team && (
+        <small>
+          Для исключённых участников сегодня будет последним днём в команде.
+        </small>
       )}
     </FormDialog>
   );

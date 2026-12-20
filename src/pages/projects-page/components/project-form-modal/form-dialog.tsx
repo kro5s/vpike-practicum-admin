@@ -7,6 +7,8 @@ import {
 import styles from "./project-form-modal.module.css";
 
 type Props = {
+  pending?: boolean;
+  error?: Error | null;
   title: string;
   submit: string;
   onClose: () => void;
@@ -16,6 +18,8 @@ type Props = {
 };
 
 export function FormDialog({
+  pending,
+  error,
   title,
   submit,
   onClose,
@@ -47,7 +51,8 @@ export function FormDialog({
           </button>
         </div>
         <div className={styles.fields}>{children}</div>
-        <button className={styles.submit} type="submit">
+        {error && <p role="alert">{error.message}</p>}
+        <button disabled={pending} className={styles.submit} type="submit">
           {submit}
         </button>
       </form>

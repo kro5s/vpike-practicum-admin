@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { readStudents, saveStudent } from "../../data/students";
+import { useStudents } from "../../data/students";
 import { useDocumentTitle } from "../../hooks/use-document-title";
 import { StudentsFilters } from "./components/students-filters";
 import { StudentsTable } from "./components/students-table";
@@ -11,7 +11,7 @@ import addIcon from "../../assets/icons/icon-01.svg";
 
 export function StudentsPage() {
   useDocumentTitle("Студенты");
-  const [students, setStudents] = useState(readStudents);
+  const students = useStudents();
   const [search, setSearch] = useState("");
   const [university, setUniversity] = useState("");
   const [team, setTeam] = useState("");
@@ -26,12 +26,10 @@ export function StudentsPage() {
           .toLocaleLowerCase("ru")
           .includes(query)) &&
       (!university || student.university === university) &&
-      (!team || student.team === team) &&
+      (!team || student.teams.includes(team)) &&
       (!term || student.terms.includes(term)),
   );
-  // The initial all-period list highlights the current term.
-  const highlightedTerm = term ?? "Осень 2026";
-
+  const highlightedTerm = term ?? "";
   function resetFilters() {
     setSearch("");
     setUniversity("");
@@ -59,6 +57,7 @@ export function StudentsPage() {
           </button>
         </div>
         <StudentsFilters
+          students={students}
           search={search}
           onSearchChange={setSearch}
           university={university}
@@ -66,7 +65,7 @@ export function StudentsPage() {
           team={team}
           onTeamChange={setTeam}
           term={term}
-          highlightedTerm={highlightedTerm}
+
           onTermChange={setTerm}
           onReset={resetFilters}
           count={filteredStudents.length}
@@ -79,8 +78,7 @@ export function StudentsPage() {
       {isCreateOpen && (
         <StudentFormModal
           onClose={() => setIsCreateOpen(false)}
-          onSave={(student) => {
-            setStudents(saveStudent(student));
+          onSave={() => {
             resetFilters();
             setIsCreateOpen(false);
           }}

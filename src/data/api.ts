@@ -1,0 +1,150 @@
+import {
+  useMutation,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
+
+const base = (import.meta.env.VITE_API_URL || "/api/v1").replace(/\/$/, "");
+export type Account = {
+  id: number;
+  full_name: string;
+  email: string;
+  system_role: "admin" | "curator";
+  is_active: boolean;
+};
+export type University = { id: number; name: string };
+export type Page<T> = { items: T[]; total: number };
+export const sessionKey = "vpike.token";
+export const sessionEvent = "vpike:session";
+export function setToken(token: string | null) {
+  if (token) localStorage.setItem(sessionKey, token);
+  else localStorage.removeItem(sessionKey);
+  window.dispatchEvent(new Event(sessionEvent));
+}
+
+export async function api<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const token = localStorage.getItem(sessionKey);
+  const response = await fetch(base + path, {
+    method,
+    signal,
+    headers: {
+      ...(token && path !== "/auth/login"
+        ? { Authorization: `Bearer ${token}` }
+        : {}),
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    if (response.status === 401) {
+      if (path === "/auth/login") throw new Error("Неверная почта или пароль");
+      if (path === "/auth/change-password")
+        throw new Error("Проверьте текущий пароль");
+      if (token && token === localStorage.getItem(sessionKey)) setToken(null);
+      throw new Error("Войдите заново");
+    }
+    const detail = (await response.json().catch(() => null))?.detail;
+    if (Array.isArray(detail))
+      throw new Error(
+        detail.map((e) => e.loc?.at(-1) + " — " + e.msg).join(", "),
+      );
+    throw new Error(
+      typeof detail === "string"
+        ? detail
+        : response.status === 409
+          ? "Такая запись уже существует"
+          : `Ошибка сервера (${response.status})`,
+    );
+  }
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export function useResource<T>(path: string) {
+  return useSuspenseQuery({
+    queryKey: ["api", path],
+    queryFn: ({ signal }) => api<T>(path, "GET", undefined, signal),
+  }).data;
+}
+
+export async function collect<T>(path: string, signal?: AbortSignal) {
+  const result: T[] = [];
+  while (true) {
+    const page = await api<Page<T> | T[]>(
+      path +
+        (path.includes("?") ? "&" : "?") +
+        "limit=100&offset=" +
+        result.length,
+      "GET",
+      undefined,
+      signal,
+    );
+    const rows = Array.isArray(page) ? page : page.items;
+    result.push(...rows);
+    if (
+      !rows.length ||
+      (Array.isArray(page) ? rows.length < 100 : result.length >= page.total)
+    )
+      return result;
+  }
+}
+export function useList<T>(path: string) {
+  return useSuspenseQuery({
+    queryKey: ["api", path, "all"],
+    queryFn: ({ signal }) => collect<T>(path, signal),
+  }).data;
+}
+export const useUniversities = () => useList<University>("/universities");
+export const useMe = () => useResource<Account>("/auth/me");
+
+export function useSave<T, R>(
+  mutationFn: (value: T) => Promise<R>,
+  done: (result: R) => void,
+) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: async (result) => {
+      await client.invalidateQueries({ queryKey: ["api"] });
+      done(result);
+    },
+  });
+}
+
+// Overview endpoints paginate nested collections, sometimes with independent offsets.
+export function useOverview<T>(
+  path: string,
+  collections: Partial<Record<keyof T, string>>,
+) {
+  return useSuspenseQuery({
+    queryKey: ["api", path, "overview"],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ limit: "100" });
+      const load = () =>
+        api<T>(
+          path + (path.includes("?") ? "&" : "?") + params,
+          "GET",
+          undefined,
+          signal,
+        );
+      const result = await load();
+      const keys = Object.keys(collections) as (keyof T)[];
+      const page = (data: T, key: keyof T) => data[key] as Page<unknown>;
+      while (
+        keys.some((k) => page(result, k).items.length < page(result, k).total)
+      ) {
+        for (const k of keys)
+          params.set(collections[k]!, String(page(result, k).items.length));
+        const next = await load();
+        if (keys.every((k) => !page(next, k).items.length)) break;
+        for (const k of keys)
+          page(result, k).items.push(...page(next, k).items);
+      }
+      return result;
+    },
+  }).data;
+}

@@ -1,32 +1,53 @@
 import { useState } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { readStudents, saveStudent, studentRole } from "../../data/students";
-import { readTeams } from "../../data/teams";
+import {
+  studentView,
+  type StudentRead,
+  type Membership,
+  studentRole,
+} from "../../data/students";
+import {
+  useOverview,
+  useList,
+  type University,
+  type Page,
+} from "../../data/api";
 import { useDocumentTitle } from "../../hooks/use-document-title";
 import { StudentFormModal } from "../students-page/components/new-student-modal";
 import listStyles from "../projects-page/projects-page.module.css";
 import cardStyles from "../project-card-page/project-card-page.module.css";
 import styles from "./student-card-page.module.css";
 
-const studentProject =
-  "Веб-приложение для автоматизации учета работы с ВУЗами в рамках проектной деятельности";
-
 export function StudentCardPage() {
   const { studentId } = useParams();
-  const [students, setStudents] = useState(readStudents);
-  const student = students.find(({ id }) => id === Number(studentId));
+  const path = "/students/" + Number(studentId);
+  const overview = useOverview<{
+    student: StudentRead;
+    university: University;
+    memberships: Page<Membership>;
+  }>(path + "/overview", { memberships: "offset" });
+  const entries = useList<{
+    period_name: string | null;
+    team_name: string;
+    role: string;
+    starts_on: string;
+    ends_on: string | null;
+  }>(path + "/history");
+  const student = studentView({
+    ...overview.student,
+    university: overview.university,
+    current_memberships: overview.memberships.items,
+    periods: [],
+  });
   const [editing, setEditing] = useState(false);
   const [history, setHistory] = useState(false);
   useDocumentTitle(student?.name ?? "Студенты");
-  if (!student) return <Navigate to="/students" replace />;
   const project =
-    student.id === 1
-      ? studentProject
-      : (readTeams().find((team) => team.name === student.team)?.project ??
-        "—");
-
+    overview.memberships.items
+      .flatMap((m) => m.projects.map((p) => p.project_title))
+      .join(", ") || "—";
   return (
     <div className={listStyles.application}>
       <AppSidebar />
@@ -84,14 +105,14 @@ export function StudentCardPage() {
                 </tr>
               </thead>
               <tbody>
-                {student.terms.map((term, index) => (
-                  <tr key={term}>
-                    <td>{term}</td>
-                    <td>{index === 0 ? student.team : "—"}</td>
-                    <td>{index === 0 ? studentRole(student.role) : "—"}</td>
+                {entries.map((entry, index) => (
+                  <tr key={index}>
+                    <td>{entry.period_name ?? entry.starts_on}</td>
+                    <td>{entry.team_name}</td>
+                    <td>{studentRole(entry.role)}</td>
                   </tr>
                 ))}
-                {!student.terms.length && (
+                {!entries.length && (
                   <tr>
                     <td colSpan={3}>Нет данных об участии</td>
                   </tr>
@@ -132,8 +153,7 @@ export function StudentCardPage() {
         <StudentFormModal
           student={student}
           onClose={() => setEditing(false)}
-          onSave={(value) => {
-            setStudents(saveStudent(value));
+          onSave={() => {
             setEditing(false);
           }}
         />

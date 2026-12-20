@@ -1,9 +1,8 @@
-import { useState } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { readTeams } from "../../data/teams";
-import { readProjects } from "../../data/projects";
+import { useTeam, type TeamDetail } from "../../data/teams";
+import { useProject } from "../../data/projects";
 import { useDocumentTitle } from "../../hooks/use-document-title";
 import { TeamProject } from "./team-project";
 import {
@@ -18,30 +17,29 @@ import shared from "../projects-page/projects-page.module.css";
 export function TeamCardPage() {
   const { teamId } = useParams();
   const [params] = useSearchParams();
-  const [teams, setTeams] = useState(readTeams);
-  const team = teams.find((t) => t.slug === teamId);
-  const project = readProjects().find((p) => p.slug === params.get("project"));
-  useDocumentTitle(team?.name ?? "Команда");
-  if (!team) return <Navigate to="/teams" replace />;
+  const team = useTeam(Number(teamId));
+  const assignment = team.history.find((a) =>
+    params.has("assignment")
+      ? String(a.id) === params.get("assignment")
+      : String(a.project_id) === params.get("project") &&
+        a.period_name === params.get("period"),
+  );
+  useDocumentTitle(team.name);
+  if (params.has("project") && !assignment)
+    return <Navigate replace to={"/teams/" + team.slug} />;
   return (
     <div className={shared.application}>
       <AppSidebar />
       <AppTopbar />
-      {project ? (
-        <TeamProject
-          key={`${team.slug}:${project.slug}:${params.get("period")}`}
+      {assignment ? (
+        <AssignmentPage
+          key={assignment.id}
           team={team}
-          project={project}
-          period={
-            params.get("period") ??
-            project.teamsByPeriod[0]?.period ??
-            "Осень 2026"
-          }
-          onEdit={setTeams}
+          assignment={assignment}
         />
       ) : (
         <main className={shared.main}>
-          <TeamHeading team={team} onEdit={setTeams} />
+          <TeamHeading team={team} />
           <div className={styles.summary}>
             <ProjectHistory team={team} />
             <UpcomingMeeting team={team} />
@@ -50,5 +48,25 @@ export function TeamCardPage() {
         </main>
       )}
     </div>
+  );
+}
+
+function AssignmentPage({
+  team,
+  assignment,
+}: {
+  team: TeamDetail;
+  assignment: TeamDetail["history"][number];
+}) {
+  const { project } = useProject(assignment.project_id);
+  const historical = useTeam(Number(team.slug), assignment.id);
+  return (
+    <TeamProject
+      team={historical}
+      currentTeam={team}
+      project={project}
+      period={assignment.period_name}
+      assignment={assignment}
+    />
   );
 }
