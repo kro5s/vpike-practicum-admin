@@ -25,14 +25,18 @@ export function ProfilePage() {
   const [notice, setNotice] = useState("");
 
   const save = useSave(
-    (data: typeof profile) =>
-      api("/auth/me", "PATCH", {
-        full_name: [data.surname, data.name, data.patronymic]
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .join(" "),
+    async (data: typeof profile) => {
+      const fullName = [data.surname, data.name, data.patronymic]
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join(" ");
+      if ([...fullName].length > 200)
+        throw new Error("Сократите ФИО до 200 символов с учётом пробелов.");
+      return api("/auth/me", "PATCH", {
+        full_name: fullName,
         email: data.email.trim(),
-      }),
+      });
+    },
     () => setNotice("Личные данные сохранены."),
   );
   const password = useMutation({
@@ -80,6 +84,7 @@ export function ProfilePage() {
                   Фамилия
                   <input
                     autoComplete="family-name"
+                    pattern=".*\S.*"
                     value={profile.surname}
                     onChange={(event) =>
                       setProfile({ ...profile, surname: event.target.value })
@@ -91,6 +96,7 @@ export function ProfilePage() {
                   Имя
                   <input
                     autoComplete="given-name"
+                    pattern=".*\S.*"
                     value={profile.name}
                     onChange={(event) =>
                       setProfile({ ...profile, name: event.target.value })
@@ -110,6 +116,7 @@ export function ProfilePage() {
                 </label>
               </div>
               <div className={styles.formFooter}>
+                {save.error && <p role="alert">{save.error.message}</p>}
                 <button
                   className={styles.primaryButton}
                   type="submit"
@@ -138,6 +145,7 @@ export function ProfilePage() {
                 <input
                   type="password"
                   name="current_password"
+                  maxLength={128}
                   autoComplete="current-password"
                   required
                 />
@@ -147,6 +155,7 @@ export function ProfilePage() {
                 <input
                   type="password"
                   name="new_password"
+                  maxLength={128}
                   autoComplete="new-password"
                   minLength={12}
                   required
@@ -156,6 +165,7 @@ export function ProfilePage() {
                 После смены пароля потребуется войти заново.
               </p>
               <div className={styles.formFooter}>
+                {password.error && <p role="alert">{password.error.message}</p>}
                 <button
                   className={styles.primaryButton}
                   type="submit"
@@ -167,8 +177,6 @@ export function ProfilePage() {
             </div>
           </form>
         </div>
-        {save.error && <p role="alert">{save.error.message}</p>}
-        {password.error && <p role="alert">{password.error.message}</p>}
         {notice && (
           <p className={styles.notice} role="status">
             {notice}

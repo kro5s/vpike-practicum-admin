@@ -16,7 +16,35 @@ export type Assignment = {
   status: "active" | "completed" | "paused";
   result: string;
 };
-export const useAssignments = () => useList<Assignment>("/project-teams");
+export type AssignmentRow = Assignment & {
+  members_count: number;
+  mine: boolean;
+};
+export const useAssignments = (curator = "") =>
+  useList<AssignmentRow>(
+    "/project-teams" + (curator ? "?curator_id=" + curator : ""),
+  );
+
+export function includesDay(a: Assignment, day: string) {
+  return a.starts_on <= day && (!a.ends_on || day <= a.ends_on);
+}
+
+export function assignmentStatus(
+  a: Assignment,
+  today: string,
+): keyof typeof assignmentLabels {
+  if (a.status === "completed" || (a.ends_on && a.ends_on < today))
+    return "completed";
+  if (a.status === "paused") return "paused";
+  return a.starts_on > today ? "scheduled" : "active";
+}
+
+export const assignmentLabels = {
+  completed: "Завершена",
+  paused: "Приостановлена",
+  scheduled: "Запланировано",
+  active: "Активна",
+};
 export type ProjectRead = {
   id: number;
   title: string;
@@ -40,6 +68,7 @@ export function projectView(row: ProjectRow, userId: number) {
     active: row.status !== "completed",
     mine: row.curator_ids.includes(userId),
     curators: row.curators.map((c) => c.full_name),
+    curatorAccounts: row.curators,
     curatorIds: row.curator_ids,
     currentTeams: row.current_teams.map((t) => t.name),
     teamsCount: row.teams_total,

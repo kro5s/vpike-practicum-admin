@@ -2,14 +2,15 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   useMeetings,
-  saveExtras,
+  useToggleTask,
   statusLabels,
   type Meeting,
 } from "../../data/meetings";
-import { useMe } from "../../data/api";
-import { readLocal, localKey, type Artifact } from "../../data/local";
+import { useWork } from "../../data/work";
+import { studentRole } from "../../data/students";
+import { Checkpoints } from "./checkpoints";
 import { type Assignment, type Project } from "../../data/projects";
-import { getRoster, type TeamDetail as Team } from "../../data/teams";
+import { type TeamDetail as Team } from "../../data/teams";
 import {
   TeamHeading,
   TeamRoster,
@@ -25,7 +26,6 @@ type Props = {
   project: Project;
   period: string;
   tab?: string;
-  currentTeam: Team;
   assignment: Assignment;
 };
 const tabs = {
@@ -36,36 +36,25 @@ const tabs = {
   checkpoints: "Контрольные точки",
 };
 
-export function TeamProject({
-  team,
-  project,
-  period,
-  tab,
-  currentTeam,
-  assignment,
-}: Props) {
+export function TeamProject({ team, project, period, tab, assignment }: Props) {
   const [params] = useSearchParams();
   const requested = tab ?? params.get("tab") ?? "overview";
   const active = Object.hasOwn(tabs, requested) ? requested : "overview";
-  const user = useMe();
-  const meetings = useMeetings({ team_id: team.slug }).filter(
+  const meetings = useMeetings({
+    team_id: team.slug,
+    project_team_id: String(assignment.id),
+  });
+  const upcoming = meetings.find(
     (m) =>
-      m.date >= assignment.starts_on &&
-      (!assignment.ends_on || m.date <= assignment.ends_on),
+      (m.status === "scheduled" || m.status === "inProgress") &&
+      Date.parse(m.starts_at) >= Date.now(),
   );
-  const latest = meetings.at(-1);
-  const info = { team, project, period, currentTeam, assignment };
-  const artifacts = readLocal<Artifact[]>(
-    localKey(user.id, "artifacts", assignment.id),
-    [],
-  );
+  const info = { team, project, period, assignment };
+  const work = useWork(assignment.id);
+  const { artifacts } = work;
   return (
     <main className={shared.main}>
-      <TeamHeading
-        {...info}
-        team={currentTeam}
-        editable={active === "overview"}
-      />
+      <TeamHeading {...info} editable={active === "overview"} />
       <nav aria-label="Разделы проекта" className={styles.tabs}>
         {Object.entries(tabs).map(([key, label]) => (
           <Link
@@ -77,9 +66,7 @@ export function TeamProject({
           </Link>
         ))}
       </nav>
-      <small>
-        Задачи, артефакты и оценки сохраняются только в этом браузере.
-      </small>
+
       {active === "overview" && (
         <div className={styles.overview}>
           <div className={styles.column}>
@@ -115,17 +102,24 @@ export function TeamProject({
                 <div>
                   <dt>Расписание</dt>
                   <dd>
-                    {latest
-                      ? `${new Date(latest.date + "T12:00").toLocaleDateString("ru", { weekday: "short" })}, ${latest.start}–${latest.end}`
+                    {upcoming
+                      ? [
+                          new Date(upcoming.date + "T12:00").toLocaleDateString(
+                            "ru",
+                          ),
+                          [upcoming.start, upcoming.end]
+                            .filter(Boolean)
+                            .join("–"),
+                        ].join(" ")
                       : "—"}
                   </dd>
                 </div>
                 <div>
-                  <dt>Кураторы</dt>
+                  <dt>Кураторы проекта</dt>
                   <dd>
                     <ol>
-                      {project.curators.map((name) => (
-                        <li key={name}>{name}</li>
+                      {project.curatorAccounts.map((c) => (
+                        <li key={c.id}>{c.full_name}</li>
                       ))}
                     </ol>
                   </dd>
@@ -170,7 +164,10 @@ export function TeamProject({
             </section>
           </div>
           <div className={styles.column}>
-            <UpcomingMeeting {...info} />
+            <UpcomingMeeting
+              {...info}
+              team={{ ...team, next: upcoming ?? null }}
+            />
             <ProjectHistory {...info} />
           </div>
         </div>
@@ -178,7 +175,9 @@ export function TeamProject({
       {active === "roster" && <TeamRoster {...info} />}
       {active === "meetings" && <MeetingList meetings={meetings} />}
       {active === "tasks" && <Tasks meetings={meetings} />}
-      {active === "checkpoints" && <Checkpoints {...info} />}
+      {active === "checkpoints" && (
+        <Checkpoints team={team} assignmentId={assignment.id} work={work} />
+      )}
     </main>
   );
 }
@@ -221,6 +220,7 @@ function MeetingList({ meetings }: { meetings: Meeting[] }) {
             all: "Все",
             completed: "Проведённые",
             scheduled: "Запланированные",
+            inProgress: "Начатые",
             canceled: "Отменённые",
           }}
           selected={filter}
@@ -228,7 +228,7 @@ function MeetingList({ meetings }: { meetings: Meeting[] }) {
         />
       </div>
       <div
-        className={styles.scroll}
+        className={`${styles.scroll} ${shared.stacked}`}
         role="region"
         aria-label="Встречи и протоколы"
         tabIndex={0}
@@ -240,6 +240,7 @@ function MeetingList({ meetings }: { meetings: Meeting[] }) {
               <th>Дата</th>
               <th>Время</th>
               <th>Присутствовавшие кураторы</th>
+              <th>Без отметки</th>
               <th>Статус</th>
             </tr>
           </thead>
@@ -247,7 +248,7 @@ function MeetingList({ meetings }: { meetings: Meeting[] }) {
             {filtered.map((meeting, i) => (
               <tr key={meeting.id}>
                 <td>{i + 1}</td>
-                <td>
+                <td data-label="Дата">
                   <Link
                     className={styles.projectLink}
                     to={`/meetings/${meeting.id}`}
@@ -263,19 +264,14 @@ function MeetingList({ meetings }: { meetings: Meeting[] }) {
                     )}
                   </Link>
                 </td>
-                <td>{meeting.start}</td>
-                <td>
-                  {meeting.status === "completed"
-                    ? meeting.curators
-                        .filter((name) => meeting.attendance?.[name] !== false)
-                        .map((name) => (
-                          <div key={name}>
-                            {name.split(" ").slice(0, 2).join(" ")}
-                          </div>
-                        ))
-                    : "—"}
+                <td data-label="Время">{meeting.start}</td>
+                <td data-label="Присутствовавшие кураторы">
+                  <Curators meeting={meeting} present={true} />
                 </td>
-                <td>
+                <td data-label="Без отметки">
+                  <Curators meeting={meeting} present={undefined} />
+                </td>
+                <td data-label="Статус">
                   <span
                     className={`${shared.status} ${styles[meeting.status]}`}
                   >
@@ -292,32 +288,34 @@ function MeetingList({ meetings }: { meetings: Meeting[] }) {
   );
 }
 
+function Curators({
+  meeting,
+  present,
+}: {
+  meeting: Meeting;
+  present: true | undefined;
+}) {
+  if (meeting.status !== "completed") return <>—</>;
+  const people = meeting.curators.filter(
+    (c) => meeting.marks[c.key] === present,
+  );
+  return people.length ? (
+    people.map((c) => (
+      <div key={c.key}>
+        {c.full_name} · №{c.account_id}
+      </div>
+    ))
+  ) : (
+    <>—</>
+  );
+}
+
 function Tasks({ meetings }: { meetings: Meeting[] }) {
-  const user = useMe();
-  const [list, setList] = useState(meetings);
+  const toggle = useToggleTask();
   const [filter, setFilter] = useState("all");
-  const tasks = list
-    .flatMap((meeting) =>
-      (["previousTasks", "tasks"] as const).flatMap((source) =>
-        (meeting[source] ?? []).map((task, index) => ({
-          task,
-          meeting,
-          index,
-          source,
-        })),
-      ),
-    )
-    .filter(
-      (row, i, all) =>
-        i ===
-        all.findIndex(
-          ({ task }) =>
-            task.title === row.task.title && task.owner === row.task.owner,
-        ),
-    )
-    .filter(
-      ({ task }) => filter === "all" || !!task.done === (filter === "done"),
-    );
+  const tasks = meetings
+    .flatMap((meeting) => meeting.tasks)
+    .filter((task) => filter === "all" || task.done === (filter === "done"));
   return (
     <section className={`${card.panel} ${styles.tasks}`}>
       <div className={card.header}>
@@ -327,8 +325,9 @@ function Tasks({ meetings }: { meetings: Meeting[] }) {
           onChange={setFilter}
         />
       </div>
+      {toggle.error && <p role="alert">{toggle.error.message}</p>}
       <div
-        className={styles.scroll}
+        className={`${styles.scroll} ${shared.stacked}`}
         role="region"
         aria-label="Задачи"
         tabIndex={0}
@@ -344,230 +343,48 @@ function Tasks({ meetings }: { meetings: Meeting[] }) {
             </tr>
           </thead>
           <tbody>
-            {tasks.map(({ task, meeting, index, source }) => {
-              const [name, role] = task.owner.split(" — ");
-              return (
-                <tr key={meeting.id + source + index}>
-                  <td>
-                    <input
-                      type="checkbox"
-                      aria-label={task.title}
-                      checked={!!task.done}
-                      onChange={() => {
-                        const updated = {
-                          ...meeting,
-                          [source]: meeting[source]?.map((t) =>
-                            t === task ? { ...task, done: !task.done } : t,
-                          ),
-                        };
-                        saveExtras(user.id, meeting.id, {
-                          previousTasks: updated.previousTasks,
-                          tasks: updated.tasks,
-                        });
-                        setList(list.map((m) => (m === meeting ? updated : m)));
-                      }}
-                    />
-                  </td>
-                  <td>{task.title}</td>
-                  <td>{name || "—"}</td>
-                  <td>{role ?? "—"}</td>
-                  <td>{task.done ? "Выполнена" : "Открыта"}</td>
-                </tr>
-              );
-            })}
+            {tasks.map((task) => (
+              <tr key={task.id}>
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label={task.title}
+                    checked={task.done}
+                    disabled={toggle.isPending}
+                    onChange={() => toggle.mutate(task)}
+                  />
+                </td>
+                <td data-label="Задача">
+                  <Link
+                    className={styles.projectLink}
+                    to={"/meetings/" + task.meeting_id}
+                  >
+                    {task.title}
+                  </Link>
+                </td>
+                <td data-label="Исполнитель">
+                  {task.owner_name ?? "Без исполнителя"}
+                  {task.student_id && (
+                    <small className={styles.detail}>
+                      Студент №{task.student_id}
+                    </small>
+                  )}
+                  {task.account_id && (
+                    <small className={styles.detail}>
+                      Куратор №{task.account_id}
+                    </small>
+                  )}
+                </td>
+                <td data-label="Роль">{studentRole(task.role ?? "—")}</td>
+                <td data-label="Статус">
+                  {task.done ? "Выполнена" : "Открыта"}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
       {!tasks.length && <p className={card.emptyTeams}>Задач нет</p>}
     </section>
-  );
-}
-
-type Grades = Record<string, { score: string; comment: string }>;
-const points = ["КТ-1", "КТ-2", "КТ-3"];
-
-function Checkpoints({ team, assignment }: Props) {
-  const [point, setPoint] = useState("КТ-3");
-  const user = useMe();
-  const key = localKey(user.id, "grades", assignment.id);
-  const artifactsKey = localKey(user.id, "artifacts", assignment.id);
-  const [grades, setGrades] = useState(() => readLocal<Grades>(key, {}));
-  const [artifacts, setArtifacts] = useState(() =>
-    readLocal<Artifact[]>(artifactsKey, []),
-  );
-  const roster = getRoster(team);
-  return (
-    <div className={styles.column}>
-      <section className={`${card.panel} ${styles.grades}`}>
-        <div className={card.header}>
-          <h2>Оценка участников команды</h2>
-          <select
-            className={shared.period}
-            aria-label="Контрольная точка"
-            value={point}
-            onChange={(e) => setPoint(e.target.value)}
-          >
-            {points.map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </select>
-        </div>
-        <div
-          className={styles.scroll}
-          role="region"
-          aria-label="Оценка участников"
-          tabIndex={0}
-        >
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Студент</th>
-                <th>Роль в команде</th>
-                <th>Ваша оценка</th>
-                <th>Комментарий</th>
-              </tr>
-            </thead>
-            <tbody>
-              {roster.map((member) => {
-                const id = point + member.studentId;
-                const entry = grades[id] ?? { score: "", comment: "" };
-                function update(field: "score" | "comment", value: string) {
-                  const updated = {
-                    ...grades,
-                    [id]: { ...entry, [field]: value },
-                  };
-                  setGrades(updated);
-                  localStorage.setItem(key, JSON.stringify(updated));
-                }
-                return (
-                  <tr key={id}>
-                    <td>{member.name}</td>
-                    <td>{member.role}</td>
-                    <td>
-                      <input
-                        aria-label={`Оценка, ${member.name}`}
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={entry.score}
-                        onChange={(e) => {
-                          if (e.target.validity.valid)
-                            update("score", e.target.value);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        aria-label={`Комментарий, ${member.name}`}
-                        placeholder="Напишите комментарий"
-                        value={entry.comment}
-                        onChange={(e) => update("comment", e.target.value)}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <section className={`${card.panel} ${styles.totals}`}>
-        <h2>Оценки за весь период</h2>
-        <div
-          className={styles.scroll}
-          role="region"
-          aria-label="Оценки за весь период"
-          tabIndex={0}
-        >
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Студент</th>
-                {points.map((name) => (
-                  <th key={name}>{name}</th>
-                ))}
-                <th>Итоговая оценка</th>
-              </tr>
-            </thead>
-            <tbody>
-              {roster.map((member) => {
-                const scores = points.map(
-                  (name) => grades[name + member.studentId]?.score,
-                );
-                const total = scores.every(Boolean)
-                  ? Math.round(
-                      scores.reduce((sum, score) => sum + Number(score), 0) /
-                        scores.length,
-                    )
-                  : "—";
-                return (
-                  <tr key={member.membershipId}>
-                    <td>{member.name}</td>
-                    {scores.map((score, i) => (
-                      <td key={points[i]}>{score || "—"}</td>
-                    ))}
-                    <td>{total}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <div className={styles.artifacts}>
-        <section className={card.panel}>
-          <h2>Артефакты</h2>
-          <dl>
-            <div>
-              <dt>Артефакт</dt>
-              <dd>Ссылка</dd>
-            </div>
-            {artifacts.map(({ name, url }, i) => (
-              <div key={i}>
-                <dt>{name}</dt>
-                <dd>
-                  <a href={url} target="_blank" rel="noreferrer">
-                    {url}
-                  </a>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const fields = new FormData(e.currentTarget);
-            const next = [
-              ...artifacts,
-              {
-                name: String(fields.get("name")).trim(),
-                url: String(fields.get("url")),
-              },
-            ];
-            localStorage.setItem(artifactsKey, JSON.stringify(next));
-            setArtifacts(next);
-            e.currentTarget.reset();
-          }}
-        >
-          <input
-            name="name"
-            placeholder="Артефакт"
-            aria-label="Артефакт"
-            required
-            pattern=".*\S.*"
-          />
-          <input
-            name="url"
-            type="url"
-            placeholder="Ссылка"
-            aria-label="Ссылка"
-            required
-            pattern="https?://.+"
-          />
-          <button className={shared.createButton}>Добавить</button>
-        </form>
-      </div>
-    </div>
   );
 }

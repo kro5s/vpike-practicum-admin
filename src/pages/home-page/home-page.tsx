@@ -2,7 +2,15 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { useProjects, useAssignments } from "../../data/projects";
+import {
+  useProjects,
+  useAssignments,
+  assignmentStatus,
+  assignmentLabels,
+} from "../../data/projects";
+import { useList, useToday, type Account } from "../../data/api";
+import { practicumInstant } from "../../data/date";
+import shared from "../projects-page/projects-page.module.css";
 import { useTeams } from "../../data/teams";
 import { useMeetings } from "../../data/meetings";
 import { AssignTeamDialog } from "./assign-team-dialog";
@@ -35,36 +43,34 @@ export function HomePage() {
   const teams = useTeams();
   const projects = useProjects();
   const assignments = useAssignments();
-  // Keep the query key stable while Suspense retries the first render.
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const meetings = useMeetings({ starts_from: startOfToday.toISOString() });
+  const curated = new Set(useAssignments(curator).map((a) => a.id));
+  const today = useToday();
+  const meetings = useMeetings({ starts_from: practicumInstant(today) });
   const rows = assignments.flatMap((a) => {
     const team = teams.find((t) => Number(t.slug) === a.team_id);
     const project = projects.find((p) => Number(p.slug) === a.project_id);
     if (!team || !project) return [];
+    const state = assignmentStatus(a, today);
     const term = {
       id: a.id,
       period: a.period_name,
-      status: a.status,
-      active: a.status === "active",
+      status: state,
+      active: state === "active",
+      mine: a.mine,
+      members: a.members_count,
     };
-    const next =
-      term.active &&
-      meetings.find(
-        (m) =>
-          m.teamSlug === team.slug &&
-          m.status === "scheduled" &&
-          m.date >= a.starts_on &&
-          (!a.ends_on || m.date <= a.ends_on) &&
-          new Date(m.date + "T" + m.start).getTime() >= Date.now(),
-      );
+    const next = meetings.find(
+      (m) =>
+        m.project_team_id === a.id &&
+        (m.status === "scheduled" || m.status === "inProgress") &&
+        Date.parse(m.starts_at) >= Date.now(),
+    );
     return [
       {
         team,
         project,
         term,
-        curators: project.curators,
+        curators: project.curatorAccounts,
         continuing: project.status === "continuing",
         nextMeeting: next
           ? [
@@ -80,8 +86,8 @@ export function HomePage() {
     ];
   });
   const periods = [...new Set(rows.map((row) => row.term.period))];
-  const curators = [...new Set(rows.flatMap((row) => row.curators))].sort(
-    (a, b) => a.localeCompare(b, "ru"),
+  const curators = [...useList<Account>("/accounts?system_role=curator")].sort(
+    (a, b) => a.full_name.localeCompare(b.full_name, "ru"),
   );
   const filteredRows = rows.filter(
     ({ team, project, term, curators: assigned }) => {
@@ -90,14 +96,17 @@ export function HomePage() {
       return (
         (!query || text.includes(query)) &&
         (!projectSlug || project.slug === projectSlug) &&
-        (!curator || assigned.includes(curator)) &&
+        (!curator ||
+          assigned.some((a) => a.id === Number(curator)) ||
+          curated.has(term.id)) &&
         (!status || term.status === status) &&
-        (!onlyMine || project.mine) &&
+        (!onlyMine || term.mine) &&
         (period === "Все периоды" || period === term.period)
       );
     },
   );
 
+  const uniqueTeams = new Set(filteredRows.map((row) => row.team.slug)).size;
   function resetFilters() {
     setSearch("");
     setPeriod("Все периоды");
@@ -176,9 +185,9 @@ export function HomePage() {
               onChange={(event) => setCurator(event.target.value)}
             >
               <option value="">Все кураторы</option>
-              {curators.map((name) => (
-                <option key={name} value={name}>
-                  {name.split(" ").slice(0, 2).join(" ")}
+              {curators.map(({ id, full_name, email }) => (
+                <option key={id} value={id}>
+                  {full_name} · {email}
                 </option>
               ))}
             </select>
@@ -192,6 +201,7 @@ export function HomePage() {
             >
               <option value="">Любой статус</option>
               <option value="active">Активна</option>
+              <option value="scheduled">Запланировано</option>
               <option value="paused">Приостановлена</option>
               <option value="completed">Завершена</option>
             </select>
@@ -203,7 +213,10 @@ export function HomePage() {
         </div>
 
         <div className={styles.tableMeta}>
-          <label className={styles.onlyMine}>
+          <label
+            className={styles.onlyMine}
+            title="Я куратор проекта или назначения команды"
+          >
             <input
               type="checkbox"
               checked={onlyMine}
@@ -212,12 +225,12 @@ export function HomePage() {
             Только мои
           </label>
           <span>
-            {filteredRows.length} {teamCount(filteredRows.length)}
+            {uniqueTeams} {teamCount(uniqueTeams)}
           </span>
         </div>
 
         <div
-          className={styles.tableScroll}
+          className={`${styles.tableScroll} ${shared.stacked}`}
           role="region"
           aria-label="Проекты команд"
           tabIndex={0}
@@ -230,8 +243,8 @@ export function HomePage() {
               <tr>
                 <th scope="col">Команда</th>
                 <th scope="col">Проект</th>
-                <th scope="col">Кураторы</th>
-                <th scope="col">Состав</th>
+                <th scope="col">Кураторы проекта</th>
+                <th scope="col">Состав за период</th>
                 <th scope="col">Ближайшая встреча</th>
                 <th scope="col">Статус</th>
               </tr>
@@ -272,20 +285,18 @@ export function HomePage() {
                         </small>
                       )}
                     </td>
-                    <td data-label="Кураторы">
+                    <td data-label="Кураторы проекта">
                       {assigned.length ? (
                         <ol>
-                          {assigned.map((name) => (
-                            <li key={name}>
-                              {name.split(" ").slice(0, 2).join(" ")}
-                            </li>
+                          {assigned.map(({ id, full_name }) => (
+                            <li key={id}>{full_name}</li>
                           ))}
                         </ol>
                       ) : (
                         "—"
                       )}
                     </td>
-                    <td data-label="Состав">{team.members}</td>
+                    <td data-label="Состав за период">{term.members}</td>
                     <td data-label="Ближайшая встреча">
                       {nextMeeting ? (
                         <>
@@ -307,11 +318,7 @@ export function HomePage() {
                       <span
                         className={`${styles.status} ${term.active ? styles.active : styles.inactive}`}
                       >
-                        {term.active
-                          ? "Активна"
-                          : term.status === "paused"
-                            ? "Приостановлена"
-                            : "Завершена"}
+                        {assignmentLabels[term.status]}
                       </span>
                     </td>
                   </tr>

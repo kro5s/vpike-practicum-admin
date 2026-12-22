@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
 import { useTeams } from "../../data/teams";
@@ -14,7 +14,12 @@ import chevronIcon from "../../assets/icons/icon-02.svg";
 export function TeamsPage() {
   useDocumentTitle("Команды");
 
-  const [creating, setCreating] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [creating, setCreating] = useState(params.has("create"));
+  function closeEditor() {
+    setCreating(false);
+    if (params.has("create")) setParams({}, { replace: true });
+  }
   const [search, setSearch] = useState("");
   const [university, setUniversity] = useState("");
   const [status, setStatus] = useState("");
@@ -154,14 +159,17 @@ export function TeamsPage() {
               ))}
             </tbody>
           </table>
+          {!visibleTeams.length && (
+            <p className={listStyles.empty}>Команды не найдены.</p>
+          )}
         </div>
       </main>
       {creating && (
         <TeamFormModal
-          onClose={() => setCreating(false)}
+          onClose={closeEditor}
           onSave={() => {
             reset();
-            setCreating(false);
+            closeEditor();
           }}
         />
       )}

@@ -1,7 +1,14 @@
 import { FormDialog } from "./form-dialog";
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
-import { api, useSave, useList, type Account } from "../../../../data/api";
+import {
+  api,
+  useMe,
+  useSave,
+  useList,
+  type Account,
+} from "../../../../data/api";
+import { Link } from "react-router-dom";
 import { type Project } from "../../../../data/projects";
 import styles from "./project-form-modal.module.css";
 
@@ -13,6 +20,7 @@ type Props = {
 
 export function ProjectFormModal({ project, onClose, onSave }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const me = useMe();
   const curators = useList<Account>(
     "/accounts?system_role=curator&is_active=true",
   );
@@ -61,6 +69,7 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
             Название
             <input
               required
+              pattern=".*\S.*"
               maxLength={200}
               name={field.name}
               value={field.state.value}
@@ -81,6 +90,7 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
               onBlur={field.handleBlur}
               onChange={(event) => field.handleChange(event.target.value)}
               placeholder="Введите описание проекта"
+              maxLength={20000}
             />
           </label>
         )}
@@ -95,6 +105,7 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
               onBlur={field.handleBlur}
               onChange={(event) => field.handleChange(event.target.value)}
               placeholder="Введите ожидаемый результат"
+              maxLength={20000}
             />
           </label>
         )}
@@ -147,6 +158,17 @@ export function ProjectFormModal({ project, onClose, onSave }: Props) {
             />
             {expanded && (
               <div className={styles.options}>
+                {!curators.length && (
+                  <p>
+                    Нет доступных кураторов.{" "}
+                    {me.system_role === "admin" ? (
+                      <Link to="/register">Создать куратора</Link>
+                    ) : (
+                      "Обратитесь к администратору."
+                    )}{" "}
+                    Можно сохранить проект без куратора.
+                  </p>
+                )}
                 {[
                   ...curators,
                   ...field.state.value

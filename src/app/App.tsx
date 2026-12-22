@@ -1,7 +1,13 @@
 import { QueryBoundary } from "./QueryBoundary";
 import { useMe } from "../data/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import {
+  createBrowserRouter,
+  RouterProvider,
+  Navigate,
+  Route,
+  Routes,
+} from "react-router-dom";
 import { StudentsPage } from "../pages/students-page";
 import { StudentCardPage } from "../pages/student-card-page";
 import { LoginPage } from "../pages/login-page";
@@ -19,18 +25,28 @@ import { StatisticsPage } from "../pages/statistics-page";
 import { AuthProvider, useAuth } from "../components/auth-provider";
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30000, retry: false } },
+  defaultOptions: {
+    queries: { staleTime: 30000, retry: false, networkMode: "always" },
+    mutations: { networkMode: "always" },
+  },
 });
+
+const router = createBrowserRouter([
+  {
+    path: "*",
+    element: (
+      <QueryBoundary>
+        <AppRoutes />
+      </QueryBoundary>
+    ),
+  },
+]);
 
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <BrowserRouter>
-          <QueryBoundary>
-            <AppRoutes />
-          </QueryBoundary>
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </AuthProvider>
     </QueryClientProvider>
   );

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
 import { useProjects } from "../../data/projects";
@@ -14,20 +14,24 @@ import styles from "./projects-page.module.css";
 export function ProjectsPage() {
   useDocumentTitle("Проекты");
   const projectList = useProjects();
+  const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [curator, setCurator] = useState("");
   const [status, setStatus] = useState("");
   const [onlyMine, setOnlyMine] = useState(false);
   const [editor, setEditor] = useState<
     { mode: "create" } | { mode: "edit"; project: Project } | null
-  >(null);
-  const curators = useMemo(
-    () =>
-      [...new Set(projectList.flatMap((project) => project.curators))].sort(
-        (a, b) => a.localeCompare(b, "ru"),
-      ),
-    [projectList],
-  );
+  >(params.has("create") ? { mode: "create" } : null);
+  const curators = [
+    ...new Map(
+      projectList.flatMap((p) => p.curatorAccounts).map((c) => [c.id, c]),
+    ).values(),
+  ].sort((a, b) => a.full_name.localeCompare(b.full_name, "ru"));
+
+  function closeEditor() {
+    setEditor(null);
+    if (params.has("create")) setParams({}, { replace: true });
+  }
 
   const visibleProjects = useMemo(
     () =>
@@ -39,8 +43,8 @@ export function ProjectsPage() {
               .toLocaleLowerCase("ru")
               .includes(query)) &&
           (!onlyMine || project.mine) &&
-          (!curator || project.curators.includes(curator)) &&
-          (!status || project.active === (status === "active"))
+          (!curator || project.curatorIds.includes(Number(curator))) &&
+          (!status || project.status === status)
         );
       }),
     [curator, onlyMine, projectList, search, status],
@@ -89,9 +93,9 @@ export function ProjectsPage() {
               onChange={(event) => setCurator(event.target.value)}
             >
               <option value="">Все кураторы</option>
-              {curators.map((name) => (
-                <option key={name} value={name}>
-                  {name}
+              {curators.map(({ id, full_name, email }) => (
+                <option key={id} value={id}>
+                  {full_name} · {email}
                 </option>
               ))}
             </select>
@@ -105,6 +109,7 @@ export function ProjectsPage() {
             >
               <option value="">Любой статус</option>
               <option value="active">Активный</option>
+              <option value="continuing">Продолжающийся</option>
               <option value="completed">Завершен</option>
             </select>
             <img src={chevronIcon} alt="" />
@@ -156,10 +161,8 @@ export function ProjectsPage() {
                   <td data-label="Кураторы">
                     {project.curators.length ? (
                       <ol>
-                        {project.curators.map((name) => (
-                          <li key={name}>
-                            {name.split(" ").slice(0, 2).join(" ")}
-                          </li>
+                        {project.curatorAccounts.map(({ id, full_name }) => (
+                          <li key={id}>{full_name}</li>
                         ))}
                       </ol>
                     ) : (
@@ -195,13 +198,19 @@ export function ProjectsPage() {
               ))}
             </tbody>
           </table>
+          {!visibleProjects.length && (
+            <p className={styles.empty}>Проекты не найдены.</p>
+          )}
         </div>
       </main>
       {editor && (
         <ProjectFormModal
           project={editor.mode === "edit" ? editor.project : undefined}
-          onClose={() => setEditor(null)}
-          onSave={() => setEditor(null)}
+          onClose={closeEditor}
+          onSave={() => {
+            resetFilters();
+            closeEditor();
+          }}
         />
       )}
     </div>

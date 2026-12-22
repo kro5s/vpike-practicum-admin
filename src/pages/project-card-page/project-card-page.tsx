@@ -2,7 +2,12 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { useProject } from "../../data/projects";
+import {
+  assignmentLabels,
+  assignmentStatus,
+  useProject,
+} from "../../data/projects";
+import { useToday } from "../../data/api";
 import { ProjectFormModal } from "../projects-page/components/project-form-modal";
 import styles from "./project-card-page.module.css";
 import shared from "../projects-page/projects-page.module.css";
@@ -11,6 +16,7 @@ import { useDocumentTitle } from "../../hooks/use-document-title";
 
 export function ProjectCardPage() {
   const { projectId } = useParams();
+  const today = useToday();
   const { project, periods, assignments } = useProject(Number(projectId));
   const [isEditing, setIsEditing] = useState(false);
   const [period, setPeriod] = useState("");
@@ -66,13 +72,9 @@ export function ProjectCardPage() {
                     </span>
                   </div>
                   <span
-                    className={`${shared.status} ${row.status === "active" ? shared.active : shared.completed}`}
+                    className={`${shared.status} ${assignmentStatus(row, today) === "active" ? shared.active : shared.completed}`}
                   >
-                    {row.status === "active"
-                      ? "Активна"
-                      : row.status === "paused"
-                        ? "Приостановлена"
-                        : "Завершена"}
+                    {assignmentLabels[assignmentStatus(row, today)]}
                   </span>
                 </Link>
               ))

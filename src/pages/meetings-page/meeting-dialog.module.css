@@ -82,6 +82,16 @@
   color: #646265;
   padding-inline: 8px;
 }
+.dialog .otherDay {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.otherDay input {
+  width: 18px;
+  height: 18px;
+  accent-color: #004a99;
+}
 .fields select {
   padding-left: 8px;
   color: #235031;

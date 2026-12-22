@@ -59,7 +59,7 @@ dialog.edit {
 }
 .roster > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 80px 160px 20px;
+  grid-template-columns: minmax(0, 1fr) 80px 184px 32px;
   align-items: center;
   min-width: 560px;
   gap: 16px;
@@ -95,4 +95,53 @@ dialog.edit {
   line-height: 20px;
   border-radius: 12px;
   background-position: right 8px center;
+}
+.future {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 12px;
+}
+.roster,
+.results,
+.future {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .roster > div:first-child {
+    display: none;
+  }
+  .roster > div {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-areas:
+      "student remove"
+      "school remove"
+      "role role";
+    min-width: 0;
+    gap: 8px;
+    padding: 14px;
+  }
+  .roster > div > span:first-child {
+    grid-area: student;
+  }
+  .roster > div > span:nth-child(2) {
+    grid-area: school;
+  }
+  .roster button {
+    grid-area: remove;
+    align-self: start;
+    width: 44px;
+    height: 44px;
+    font-size: 22px;
+    background: #f7f9fb;
+    border-radius: 12px;
+  }
+  .roster > div select {
+    grid-area: role;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    font-size: 16px;
+  }
 }

@@ -1,136 +1,130 @@
-import { useList, useMe, useResource } from "./api";
-import { dateKey } from "./date";
-import { localKey, readLocal } from "./local";
-import { useTeams, type Team } from "./teams";
-import { useProjects, type Project } from "./projects";
+import { api, useList, useResource, useSave } from "./api";
+import { practicumTime } from "./date";
 
-export type MeetingStatus =
-  "completed" | "inProgress" | "scheduled" | "canceled";
-
-export type MeetingTask = { title: string; owner: string; done?: boolean };
-
-export const statusLabels: Record<MeetingStatus, string> = {
+export const statusLabels = {
   completed: "Проведена",
   inProgress: "Встреча началась",
   scheduled: "Запланирована",
   canceled: "Отменена",
 };
-
-export type Meeting = {
-  id: string;
+export type MeetingStatus = keyof typeof statusLabels;
+type Participant = { student_id?: number | null; account_id?: number | null };
+export type MeetingTask = Participant & {
+  id?: number;
+  meeting_id: number;
   title: string;
-  ktalk: string | null;
-  date: string;
-  start: string;
-  end: string;
-  teamSlug: string;
-  team: string;
-  university: string;
-
-  project: string;
-  curators: string[];
-  status: MeetingStatus;
-  mine: boolean;
-  location: string;
-  previousTasks: MeetingTask[];
-  tasks?: MeetingTask[];
-  description?: string;
-  minutes?: string;
-  attendance?: Record<string, boolean>;
-
-  students: { name: string; role: string }[];
+  owner_name: string | null;
+  role: string | null;
+  done: boolean;
 };
-
-export { dateKey };
+export type SavedTask = MeetingTask & { id: number };
 export type MeetingRead = {
   id: number;
+  version: number;
   team_id: number;
+  project_team_id: number | null;
+  project_title: string | null;
+  mine: boolean;
+  status: MeetingStatus;
   starts_at: string;
+  ends_at: string | null;
+  location: string;
   title: string;
   description: string;
+  minutes: string;
   ktalk_url: string | null;
+  students: {
+    student_id: number;
+    full_name: string;
+    study_group: string;
+    university_name: string;
+    role: string;
+  }[];
+  curators: { account_id: number; full_name: string }[];
+  attendance: (Participant & { present: boolean })[];
+  tasks: SavedTask[];
+  previous_tasks: SavedTask[];
 };
-type Extras = Pick<
-  Meeting,
-  | "status"
-  | "location"
-  | "end"
-  | "minutes"
-  | "attendance"
-  | "tasks"
-  | "previousTasks"
->;
-export function saveExtras(user: number, id: string, extras: Partial<Extras>) {
-  const key = localKey(user, "meeting", id);
-  localStorage.setItem(
-    key,
-    JSON.stringify({ ...readLocal(key, {}), ...extras }),
-  );
-}
-function meetingView(
-  row: MeetingRead,
-  user: number,
-  team: Team | undefined,
-  projects: Project[],
-): Meeting {
-  const date = new Date(row.starts_at);
-  const related = projects.filter((p) =>
-    team?.projectIds.includes(Number(p.slug)),
-  );
-  const extras = readLocal<Partial<Extras>>(
-    localKey(user, "meeting", row.id),
-    {},
-  );
-  return {
-    id: String(row.id),
-    title: row.title,
-    description: row.description,
-    ktalk: row.ktalk_url,
-    date: dateKey(date),
-    start: date.toTimeString().slice(0, 5),
-    end: extras.end ?? "",
-    teamSlug: String(row.team_id),
-    team: team?.name ?? "—",
-    university: team?.university ?? "—",
 
-    project: team?.project ?? "—",
-    curators: [...new Set(related.flatMap((p) => p.curators))],
-    mine: related.some((p) => p.mine),
-    students: [],
-    status: "scheduled",
-    previousTasks: [],
-    location: "",
-    ...extras,
+export function participantKey(person: Participant) {
+  if (person.student_id != null) return "student:" + person.student_id;
+  if (person.account_id != null) return "account:" + person.account_id;
+  return "";
+}
+
+export function participantIds(person: Participant) {
+  if (person.student_id != null) return { student_id: person.student_id };
+  if (person.account_id != null) return { account_id: person.account_id };
+  return {};
+}
+
+export function taskPayload({ id, title, done, ...owner }: MeetingTask) {
+  return { id, title, done, ...participantIds(owner) };
+}
+
+export function meetingView(row: MeetingRead, team: string) {
+  const start = practicumTime(row.starts_at);
+  const end = row.ends_at && practicumTime(row.ends_at);
+  const students = row.students.map((s) => ({
+    ...s,
+    key: participantKey(s),
+    label: [
+      s.full_name,
+      s.study_group,
+      s.university_name,
+      "#" + s.student_id,
+    ].join(" · "),
+  }));
+  const curators = row.curators.map((c) => ({
+    ...c,
+    key: participantKey(c),
+    label: c.full_name + " · куратор #" + c.account_id,
+    role: "Куратор",
+  }));
+  return {
+    ...row,
+    team,
+    teamSlug: String(row.team_id),
+    project: row.project_title ?? "Без привязки к проекту",
+    date: start.date,
+    start: start.time,
+    end: end ? end.time : "",
+    endDate: end ? end.date : start.date,
+    students,
+    curators,
+    university:
+      [...new Set(students.map((s) => s.university_name))].join(", ") || "—",
+    marks: Object.fromEntries(
+      row.attendance.map((a) => [participantKey(a), a.present]),
+    ),
   };
 }
+
+export type Meeting = ReturnType<typeof meetingView>;
+
 export function useMeetings(filters: Record<string, string> = {}) {
-  const user = useMe();
-  const teams = useTeams();
-  const projects = useProjects();
-  const rows = useList<MeetingRead>(
+  const rows = useList<MeetingRead & { team_name: string }>(
     "/meetings?" + new URLSearchParams(filters),
   );
-  return rows.map((r) =>
-    meetingView(
-      r,
-      user.id,
-      teams.find((t) => t.slug === String(r.team_id)),
-      projects,
-    ),
-  );
+  return rows.map((r) => meetingView(r, r.team_name));
 }
+
 export function useMeeting(id: number) {
-  const user = useMe();
   const row = useResource<MeetingRead>("/meetings/" + id);
-  const teams = useTeams();
-  const projects = useProjects();
-  return meetingView(
-    row,
-    user.id,
-    teams.find((t) => t.slug === String(row.team_id)),
-    projects,
+  const team = useResource<{ name: string }>("/teams/" + row.team_id);
+  return meetingView(row, team.name);
+}
+
+export function useToggleTask() {
+  return useSave(
+    (task: SavedTask) =>
+      api<SavedTask>("/meeting-tasks/" + task.id, "PATCH", {
+        done: !task.done,
+      }),
+    () => {},
   );
 }
+
 export function meetingsOn(list: Meeting[], date: string) {
   return list.filter((m) => m.date === date);
 }

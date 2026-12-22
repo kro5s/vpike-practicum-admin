@@ -31,12 +31,15 @@ export function AuthPanel({ mode }: AuthPanelProps) {
         password: value.password,
       };
       if (isRegister) {
+        const fullName = [value.lastName, value.firstName, value.patronymic]
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join(" ");
+        if ([...fullName].length > 200)
+          throw new Error("Сократите ФИО до 200 символов с учётом пробелов.");
         await api("/auth/register", "POST", {
           ...credentials,
-          full_name: [value.lastName, value.firstName, value.patronymic]
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .join(" "),
+          full_name: fullName,
         });
       } else {
         const { access_token } = await api<{ access_token: string }>(
@@ -76,6 +79,8 @@ export function AuthPanel({ mode }: AuthPanelProps) {
                 <label>
                   Имя
                   <input
+                    required
+                    pattern=".*\S.*"
                     name={field.name}
                     value={field.state.value}
                     onBlur={field.handleBlur}
@@ -89,6 +94,8 @@ export function AuthPanel({ mode }: AuthPanelProps) {
                 <label>
                   Фамилия
                   <input
+                    required
+                    pattern=".*\S.*"
                     name={field.name}
                     value={field.state.value}
                     onBlur={field.handleBlur}
@@ -140,6 +147,7 @@ export function AuthPanel({ mode }: AuthPanelProps) {
                   }
                   required
                   minLength={isRegister ? 12 : 1}
+                  maxLength={128}
                   type={passwordVisible ? "text" : "password"}
                   value={field.state.value}
                   onBlur={field.handleBlur}

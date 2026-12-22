@@ -36,9 +36,10 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" ");
+  const tooLong = [...name].length > 200;
   const duplicates = useQuery({
     queryKey: ["api", "duplicates", name, student?.id],
-    enabled: !!(firstName.trim() && lastName.trim()),
+    enabled: !tooLong && !!(firstName.trim() && lastName.trim()),
     queryFn: ({ signal }) =>
       collect<StudentRead & { university: University }>(
         "/students/duplicates/search?full_name=" +
@@ -70,7 +71,11 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
       className={styles.modal}
       title={student ? "Редактировать" : "Новый студент"}
       onClose={onClose}
-      error={save.error ?? duplicates.error ?? createUniversity.error}
+      error={
+        tooLong
+          ? null
+          : (save.error ?? duplicates.error ?? createUniversity.error)
+      }
       pending={save.isPending || duplicates.isFetching || adding}
       submit={
         possibleMatches.length
@@ -83,6 +88,7 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
       }
       onSubmit={(event) => {
         event.preventDefault();
+        if (tooLong || adding || duplicates.isFetching) return;
         const values = new FormData(event.currentTarget);
         save.mutate(values);
       }}
@@ -94,6 +100,7 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
             required
             pattern=".*\S.*"
             name="lastName"
+            aria-invalid={tooLong}
             value={lastName}
             onChange={(event) => setLastName(event.target.value)}
           />
@@ -104,6 +111,7 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
             required
             pattern=".*\S.*"
             name="firstName"
+            aria-invalid={tooLong}
             value={firstName}
             onChange={(event) => setFirstName(event.target.value)}
           />
@@ -112,10 +120,17 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
           Отчество
           <input
             name="patronymic"
+            aria-invalid={tooLong}
             value={patronymic}
             onChange={(event) => setPatronymic(event.target.value)}
           />
         </label>
+        {tooLong && (
+          <p role="alert">
+            Сократите ФИО до 200 символов с учётом пробелов. Сейчас{" "}
+            {[...name].length}.
+          </p>
+        )}
         <label>
           Вуз
           <select
@@ -139,6 +154,8 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
           <input
             required
             name="group"
+            pattern=".*\S.*"
+            maxLength={100}
             defaultValue={student?.group === "—" ? "" : student?.group}
           />
         </label>
@@ -178,6 +195,7 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
                 {lastName}
                 <br />
                 {firstName} {patronymic}
+                <small> · №{match.id}</small>
               </span>
               <span>{match.university.name}</span>
               <span>{match.study_group}</span>

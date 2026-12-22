@@ -2,14 +2,11 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import {
-  dateKey,
-  meetingsOn,
-  useMeetings,
-  statusLabels,
-} from "../../data/meetings";
+import { meetingsOn, useMeetings, statusLabels } from "../../data/meetings";
 import { useTeams } from "../../data/teams";
-import { useProjects } from "../../data/projects";
+import { dateKey, practicumInstant } from "../../data/date";
+import { useList, useToday, type Account } from "../../data/api";
+import shared from "../projects-page/projects-page.module.css";
 import { MeetingDialog } from "./meeting-dialog";
 import addIcon from "../../assets/icons/icon-01.svg";
 import chevronIcon from "../../assets/icons/icon-02.svg";
@@ -49,12 +46,13 @@ function formatRange(date: Date) {
 export function MeetingsPage() {
   useDocumentTitle("Встречи");
   const { state } = useLocation();
+  const today = useToday();
 
   const [mode, setMode] = useState<ViewMode>(
     state?.mode === "month" ? "month" : "list",
   );
-  const [focusDate, setFocusDate] = useState(() =>
-    state?.date ? new Date(state.date + "T12:00:00") : new Date(),
+  const [focusDate, setFocusDate] = useState(
+    () => new Date((state?.date ?? today) + "T12:00:00"),
   );
   const [team, setTeam] = useState("");
   const [curator, setCurator] = useState("");
@@ -71,21 +69,22 @@ export function MeetingsPage() {
   const rangeEnd = new Date(rangeStart);
   rangeEnd.setDate(rangeStart.getDate() + (mode === "list" ? 7 : 42));
   const meetingList = useMeetings({
-    starts_from: rangeStart.toISOString(),
-    starts_before: rangeEnd.toISOString(),
+    starts_from: practicumInstant(dateKey(rangeStart)),
+    starts_before: practicumInstant(dateKey(rangeEnd)),
   });
   function visibleMeetings(date: string) {
     return meetingsOn(meetingList, date).filter(
       (meeting) =>
         (meeting.status !== "canceled" || showCanceled) &&
         (!team || meeting.teamSlug === team) &&
-        (!curator || meeting.curators.includes(curator)) &&
+        (!curator ||
+          meeting.curators.some((c) => c.account_id === Number(curator))) &&
         (!onlyMine || meeting.mine),
     );
   }
   const teamOptions = useTeams().map((t) => [t.slug, t.name]);
-  const curators = [...new Set(useProjects().flatMap((p) => p.curators))].sort(
-    (a, b) => a.localeCompare(b, "ru"),
+  const curators = [...useList<Account>("/accounts?system_role=curator")].sort(
+    (a, b) => a.full_name.localeCompare(b.full_name, "ru"),
   );
   const weekStart = startOfWeek(focusDate);
   const weekMeetings = Array.from({ length: 7 }, (_, index) => {
@@ -118,7 +117,7 @@ export function MeetingsPage() {
   }
 
   function goToToday() {
-    setFocusDate(new Date());
+    setFocusDate(new Date(today + "T12:00:00"));
   }
 
   return (
@@ -214,8 +213,10 @@ export function MeetingsPage() {
                   onChange={(event) => setCurator(event.target.value)}
                 >
                   <option value="">Все кураторы</option>
-                  {curators.map((name) => (
-                    <option key={name}>{name}</option>
+                  {curators.map(({ id, full_name, email }) => (
+                    <option key={id} value={id}>
+                      {full_name} · {email}
+                    </option>
                   ))}
                 </select>
                 <img src={chevronIcon} alt="" />
@@ -263,7 +264,7 @@ export function MeetingsPage() {
         </div>
         {mode === "list" ? (
           <div
-            className={styles.tableScroll}
+            className={`${styles.tableScroll} ${shared.stacked}`}
             role="region"
             aria-label="Встречи за выбранную неделю"
             tabIndex={0}
@@ -291,34 +292,39 @@ export function MeetingsPage() {
                         to={`/meetings/${meeting.id}`}
                         state={{ mode }}
                       >
-                        {formatShortDate(meeting.date)} · {meeting.title}
+                        <time dateTime={meeting.date}>
+                          {formatShortDate(meeting.date)}
+                        </time>
+                        {meeting.title}
                       </Link>
                     </th>
-                    <td>
-                      <time dateTime={`${meeting.date}T${meeting.start}`}>
-                        {meeting.start}
-                      </time>
+                    <td data-label="Время начала">
+                      <time dateTime={meeting.starts_at}>{meeting.start}</time>
                     </td>
-                    <td>
+                    <td data-label="Команда">
                       <Link
                         className={styles.teamLink}
-                        to={`/teams/${meeting.teamSlug}`}
+                        to={
+                          `/teams/${meeting.teamSlug}` +
+                          (meeting.project_team_id
+                            ? "?assignment=" + meeting.project_team_id
+                            : "")
+                        }
                       >
                         {meeting.team}
                       </Link>
                       <small>{meeting.university}</small>
                     </td>
-                    <td>{meeting.project}</td>
-                    <td>
+                    <td data-label="Проект">{meeting.project}</td>
+                    <td data-label="Кураторы">
+                      {!meeting.curators.length && "—"}
                       <ol className={styles.curators}>
-                        {meeting.curators.map((name) => (
-                          <li key={name}>
-                            {name.split(" ").slice(0, 2).join(" ")}
-                          </li>
+                        {meeting.curators.map(({ account_id, full_name }) => (
+                          <li key={account_id}>{full_name}</li>
                         ))}
                       </ol>
                     </td>
-                    <td>
+                    <td data-label="Статус">
                       <span
                         className={`${styles.status} ${styles[meeting.status]}`}
                       >
@@ -370,20 +376,33 @@ export function MeetingsPage() {
                     role="gridcell"
                     key={key}
                   >
-                    <time dateTime={key}>{date.getDate()}</time>
+                    <time dateTime={key}>
+                      <span>{date.getDate()}</span>
+                      <strong>{formatShortDate(key)}</strong>
+                    </time>
                     {items.map((meeting) => (
                       <Link
-                        className={styles.calendarEvent}
+                        className={`${styles.calendarEvent} ${styles[meeting.status]}`}
+                        aria-label={`${meeting.start} · ${meeting.title} · ${meeting.team} · ${statusLabels[meeting.status]}`}
                         to={`/meetings/${meeting.id}`}
                         state={{ mode }}
                         key={meeting.id}
                       >
-                        <time>{meeting.start}</time> {meeting.team}
+                        <time>{meeting.start}</time>{" "}
+                        <span>
+                          {meeting.team} · {meeting.title} ·{" "}
+                          {statusLabels[meeting.status]}
+                        </span>
                       </Link>
                     ))}
                   </div>
                 );
               })}
+              {!monthCells.some(
+                (date) => visibleMeetings(dateKey(date)).length,
+              ) && (
+                <p className={styles.emptyMonth}>За этот период встреч нет.</p>
+              )}
             </div>
           </div>
         )}
@@ -395,6 +414,7 @@ export function MeetingsPage() {
               setMode("list");
               setTeam("");
               setCurator("");
+              setOnlyMine(false);
               setIsCreateOpen(false);
             }}
           />

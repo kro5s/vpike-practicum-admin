@@ -1,6 +1,6 @@
-import { useResource, useList, type Account } from "./api";
+import { useResource, useList, useToday, type Account } from "./api";
 
-import { useAssignments, type ProjectRow } from "./projects";
+import { assignmentStatus, useAssignments, type ProjectRow } from "./projects";
 import { useTeams } from "./teams";
 type Statistics = {
   projects_total: number;
@@ -16,6 +16,7 @@ type Statistics = {
   }[];
 };
 export function useStatistics(period: string) {
+  const today = useToday();
   const stats = useResource<Statistics>("/statistics");
   const projects = useList<ProjectRow>("/pages/projects");
   const teams = useTeams();
@@ -40,7 +41,9 @@ export function useStatistics(period: string) {
               .map((t) => ({
                 ...t,
                 active: rows.some(
-                  (a) => a.team_id === Number(t.slug) && a.status === "active",
+                  (a) =>
+                    a.team_id === Number(t.slug) &&
+                    assignmentStatus(a, today) === "active",
                 ),
               })),
           };

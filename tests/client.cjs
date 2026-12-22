@@ -1,0 +1,535 @@
+// Standalone regression test for the production bundle. No server, credentials
+// or practicum database. All browser requests are handled inside Playwright.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+const day = "2026-12-21";
+const curator = {
+  id: 1,
+  full_name: "Иван Куратор",
+  system_role: "curator",
+  is_active: true,
+  email: "one@example.org",
+};
+const team = { id: 1, name: "Спектр", university_id: 1 };
+const university = { id: 1, name: "УрФУ" };
+const other = { id: 2, name: "УрГЭУ" };
+const assignment = {
+  id: 1,
+  team_id: 1,
+  project_id: 1,
+  period_name: "Декабрь",
+  starts_on: "2026-12-01",
+  ends_on: "2026-12-31",
+  mine: true,
+  members_count: 2,
+  status: "active",
+};
+const project = {
+  id: 1,
+  title: "Расходы",
+  curator_ids: [],
+  description: "",
+  expected_result: "Отчёт",
+  status: "active",
+};
+const students = [1, 5].map((id) => ({
+  student_id: id,
+  full_name: "Волкова Анна",
+  study_group: "А-" + id,
+  role: "Дизайнер",
+  university_name: id === 1 ? university.name : other.name,
+}));
+let meeting = {
+  id: 1,
+  version: 1,
+  team_id: 1,
+  team_name: team.name,
+  project_team_id: 1,
+  project_title: project.title,
+  status: "scheduled",
+  starts_at: "2026-12-20T19:15:00Z",
+  ends_at: null,
+  minutes: "",
+  description: "",
+  location: "",
+  title: "Планирование спринта",
+  tasks: [],
+  previous_tasks: [],
+  attendance: [],
+  mine: true,
+  ktalk_url: null,
+  curators: [{ account_id: 1, full_name: curator.full_name }],
+  students,
+};
+const gradeRecords = new Map();
+const pageOf = (items) => ({ items, total: items.length });
+const members = students.map((s) => ({
+  id: s.student_id,
+  role: s.role,
+  is_current: true,
+  student: {
+    id: s.student_id,
+    full_name: s.full_name,
+    study_group: s.study_group,
+  },
+  university: s.student_id === 1 ? university : other,
+  other_practicums: [],
+}));
+const mock = {
+  "/auth/me": curator,
+  "/accounts": [curator],
+  "/lookups/today": day,
+  "/teams/1": team,
+  "/teams": [team, { id: 2, name: "Импульс" }],
+  "/pages/teams": pageOf([
+    {
+      ...team,
+      universities: [university],
+      members_count: 2,
+      status: "active",
+      active_projects: [],
+    },
+  ]),
+  "/pages/projects": pageOf([
+    { ...project, curators: [], current_teams: [team], teams_total: 1 },
+  ]),
+  "/pages/students": pageOf(
+    members.map(({ student, university }) => ({
+      ...student,
+      university,
+      university_id: university.id,
+      current_memberships: [
+        { team_name: "Импульс", team_id: 2, role: "Дизайнер" },
+      ],
+      periods: [
+        { period_name: "Декабрь", team_name: team.name, team_id: team.id },
+      ],
+    })),
+  ),
+  "/project-teams": [assignment],
+  "/universities": [university, other],
+  // An older API can still return the generic role in both lists.
+  "/lookups/team-roles": ["Backend", "Frontend", "Дизайнер", "member"],
+  "/teams/1/members": students.map((s) => ({
+    id: s.student_id,
+    student_id: s.student_id,
+    role: s.student_id === 1 ? "Backend" : "member",
+    joined_on: day,
+    left_on: null,
+  })),
+  "/projects/1/overview": {
+    project,
+    curators: [],
+    periods: ["Декабрь"],
+    assignments: pageOf([assignment]),
+  },
+  "/teams/1/overview": {
+    team,
+    as_of: day,
+    projects: pageOf([{ ...assignment, project_title: project.title }]),
+    members: pageOf(members),
+    universities: [university, other],
+    next_meeting: null,
+  },
+};
+const errors = [];
+const artifacts = [];
+const writes = [];
+let fail = "";
+let deleted = false;
+async function handle(route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  if (url.hostname !== "app.invalid") return route.abort();
+  if (!url.pathname.startsWith("/api/v1/")) {
+    const file = /^\/assets\/[\w.-]+\.(js|css)$/.test(url.pathname)
+      ? url.pathname
+      : "/index.html";
+    return route.fulfill({ path: path.join(__dirname, "../dist", file) });
+  }
+  const id = url.pathname.slice("/api/v1".length);
+  if (request.method() === "GET") {
+    if (id === "/meetings/1" && !deleted)
+      return route.fulfill({ json: meeting });
+    if (id === "/meetings")
+      return route.fulfill({ json: pageOf(deleted ? [] : [meeting]) });
+    if (id === "/project-teams/1/work")
+      return route.fulfill({
+        json: { artifacts, grades: [...gradeRecords.values()] },
+      });
+    if (id in mock) return route.fulfill({ json: mock[id] });
+  }
+  if (request.method() !== "GET") {
+    if (id === "/meetings/1" && request.method() === "DELETE") {
+      deleted = true;
+      return route.fulfill({ status: 204 });
+    }
+    const body = request.postDataJSON();
+    writes.push({ id, body });
+    if (fail === id) {
+      fail = "";
+      return route.fulfill({ status: 503, json: { detail: "unavailable" } });
+    }
+    if (id === "/project-teams" && request.method() === "POST")
+      return route.fulfill({ status: 201, json: { ...body, id: 2 } });
+    if (id === "/project-teams/1/artifacts") {
+      const saved = { id: artifacts.length + 1, ...body };
+      artifacts.push(saved);
+      return route.fulfill({ status: 201, json: saved });
+    }
+    if (id === "/meetings/1") {
+      if (body.version !== meeting.version)
+        return route.fulfill({ status: 409, json: { detail: "conflict" } });
+      meeting = { ...meeting, ...body, version: meeting.version + 1 };
+      meeting.tasks = meeting.tasks.map((t, i) => ({
+        ...t,
+        id: i + 11,
+        owner_name: students[0].full_name,
+        meeting_id: 1,
+        role: "Дизайнер",
+      }));
+      return route.fulfill({ json: meeting });
+    }
+    const match = id.match(/^\/project-teams\/1\/grades\/(\d+)\/(\d)$/);
+    if (match) {
+      await new Promise((resolve) => setTimeout(resolve, 130));
+      const saved = {
+        ...body,
+        student_id: +match[1],
+        checkpoint: +match[2],
+        account_id: 1,
+      };
+      gradeRecords.set(id, saved);
+      return route.fulfill({ json: saved });
+    }
+  }
+  errors.push(request.method() + " " + id);
+  return route.fulfill({ status: 404, json: { detail: "Unknown mock route" } });
+}
+
+async function run() {
+  const browser = await chromium.launch({
+    channel: process.env.QA_BROWSER || "msedge",
+    headless: true,
+  });
+  const page = await browser.newPage({
+    baseURL: "https://app.invalid",
+    locale: "ru-RU",
+    timezoneId: "Asia/Vladivostok",
+    viewport: { width: 1440, height: 900 },
+  });
+  page.setDefaultTimeout(7500);
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", handle);
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("vpike.token")) {
+      localStorage.setItem("vpike.token", "synthetic");
+      localStorage.setItem(
+        "vpike:1:meeting:1",
+        JSON.stringify({ status: "canceled" }),
+      );
+    }
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const label = (text) => page.getByLabel(text, { exact: true });
+  const go = (pagePath) =>
+    page.goto(pagePath, { waitUntil: "domcontentloaded" });
+  const checkTimeLabels = async () => {
+    // Include mobile table captions stored in data-label attributes.
+    const markup = await page.locator("body").innerHTML();
+    assert.doesNotMatch(markup, /Екатеринбург|UTC\s*\+\s*0?5\b/iu);
+  };
+  const checkWidth = async () => {
+    const widths = await page
+      .locator("main, [role=region], [role=grid], dialog[open]")
+      .evaluateAll((nodes) =>
+        nodes.map((el) => [
+          el.getAttribute("aria-label") ?? el.tagName,
+          el.clientWidth,
+          el.scrollWidth,
+        ]),
+      );
+    for (const [name, w, scroll] of widths)
+      assert.ok(scroll <= w + 1, name + " " + scroll + " > " + w);
+  };
+  try {
+    await go("/students");
+    await label("Все периоды").selectOption("Декабрь");
+    await label("Все команды").selectOption("Спектр");
+    assert.equal(await page.locator("tbody a").count(), 2);
+    await label("Все команды").selectOption("Импульс");
+    assert.equal(await page.locator("tbody a").count(), 0);
+    console.log("Historical enrollment by team and period OK");
+    await page.clock.setFixedTime(new Date("2026-12-20T19:00:00Z"));
+    await go("/teams/1?assignment=1");
+    assert.match(await page.locator("main time").innerText(), /00:15/);
+    await checkTimeLabels();
+    await page.getByRole("link", { name: "Встречи и протоколы" }).click();
+    assert.equal(
+      await page.locator('td[data-label="Время"]').innerText(),
+      "00:15",
+    );
+    await checkTimeLabels();
+    await go("/meetings");
+    const original = page.getByRole("link", { name: /Планирование спринта/ });
+    const nameWidth = await original.evaluate(
+      (e) => e.closest("th").clientWidth,
+    );
+    assert.ok(nameWidth >= 200, "Too little space for meeting titles");
+    await checkTimeLabels();
+    if (process.env.CLIENT_SNAP)
+      await page.screenshot({ path: "dist/calendar.png" });
+    await original.click();
+    await button("Отменить").click();
+    await button("Восстановить").waitFor();
+    await button("Закрыть").click();
+    await page.getByText("Календарь встреч").waitFor();
+    assert.equal(await original.count(), 0);
+    await label("Дополнительные фильтры").click();
+    await label("Показать отменённые встречи").check();
+    await label("Дополнительные фильтры").click();
+    await original.click();
+    await button("Восстановить").click();
+    console.log("Calendar invalidation and title width OK", nameWidth);
+    assert.equal(await label("Дата встречи").inputValue(), day);
+    assert.equal(await label("Время начала").inputValue(), "00:15");
+    await checkTimeLabels();
+    await button("Начать встречу").click();
+    await label("Протокол").fill("Текст");
+    const names = label("Посещение — Волкова Анна");
+    await names.first().selectOption("true");
+    assert.equal(await names.last().inputValue(), "");
+    await names.last().selectOption("false");
+    await label("Посещение — Иван Куратор").selectOption("false");
+    await label("Новая задача").fill("Проверить");
+    await label("Исполнитель").selectOption("student:5");
+    await button("Добавить").click();
+    let prompts = 0;
+    page.on("dialog", async (d) => {
+      if (
+        d.type() === "beforeunload" ||
+        d.message().startsWith("Удалить встречу")
+      )
+        await d.accept();
+      else {
+        prompts++;
+        await d.dismiss();
+      }
+    });
+    await button("Закрыть").click();
+    await page.keyboard.press("Escape");
+    await page.mouse.click(10, 250);
+    assert.equal(prompts, 3);
+    assert.equal(await label("Протокол").inputValue(), "Текст");
+    fail = "/meetings/1";
+    await button("Сохранить черновик").click();
+    await page.getByText(/Сервис временно недоступен/).waitFor();
+    assert.equal(await label("Протокол").inputValue(), "Текст");
+    await button("Сохранить черновик").click();
+    await page.getByText(/Протокол и отметки доступны/).waitFor();
+    assert.deepEqual(meeting.attendance, [
+      { account_id: 1, present: false },
+      { student_id: 1, present: true },
+      { student_id: 5, present: false },
+    ]);
+    assert.equal(meeting.tasks[0].student_id, 5);
+    await label("Протокол").fill("Несохранённая версия");
+    meeting.version++;
+    await button("Сохранить черновик").click();
+    await page.getByText(/Встреча уже изменена/).waitFor();
+    assert.equal(await label("Протокол").inputValue(), "Несохранённая версия");
+    assert.equal(meeting.minutes, "Текст");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    assert.equal(await label("Протокол").inputValue(), "Текст");
+    await button("Сохранить и закрыть").click();
+    await page.getByText("Календарь встреч").waitFor();
+    assert.equal(meeting.status, "completed");
+    assert.equal(writes.at(-1).body.tasks[0].id, 11);
+    console.log(
+      "Meeting times, participants, close guards, failed and successful draft, tasks OK",
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await checkWidth();
+    await button("Месяц").click();
+    await page.getByRole("grid").waitFor();
+    await checkWidth();
+    mock["/project-teams"].push({ ...assignment, id: 2, project_id: 2 });
+    await button("Встреча").click();
+    await page.locator("[name=team]").selectOption("1");
+    await checkTimeLabels();
+    const assignmentField = page.locator("[name=project_team_id]");
+    assert.equal(await assignmentField.inputValue(), "");
+    await assignmentField.selectOption("1");
+    await page.locator("[name=end]").fill("14:30");
+    await page.getByText(/позже начала/).waitFor();
+    await label("Окончание в другой день").check();
+    assert.equal(
+      await page.locator("[name=endDate]").inputValue(),
+      "2026-12-22",
+    );
+    await checkWidth();
+    await button("Закрыть").click();
+    mock["/project-teams"].pop();
+    await page.locator('a[href="/meetings/1"]').first().click();
+    assert.equal(await label("Протокол").inputValue(), "Текст");
+    await button("Удалить встречу").click();
+    await page.getByText("Календарь встреч").waitFor();
+    assert.equal(await page.locator('a[href="/meetings/1"]').count(), 0);
+    assert.equal(deleted, true);
+    console.log("Read-only protocol, version conflict and deletion OK");
+    await go("/teams/1");
+    await button("Редактировать").click();
+    const role = label("Роль, Волкова Анна").first();
+    const legacy = label("Роль, Волкова Анна").last();
+    assert.equal(await legacy.inputValue(), "");
+    assert.equal(await legacy.locator('option[value="member"]').count(), 0);
+    assert.ok(await legacy.evaluate((select) => select.validity.valueMissing));
+    await legacy.selectOption("Дизайнер");
+    const sizes = await role.evaluate((el) => {
+      const canvas = document.createElement("canvas");
+      const c = canvas.getContext("2d");
+      const style = getComputedStyle(el);
+      c.font = style.font;
+      const roleWidth =
+        el.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight);
+      const caption = el.selectedOptions[0].textContent;
+      const remove = el.parentElement.querySelector("button");
+      return {
+        roleWidth,
+        caption,
+        textWidth: c.measureText(caption).width,
+        removeWidth: remove.clientWidth,
+        removeHeight: remove.clientHeight,
+      };
+    });
+    assert.equal(sizes.caption, "Backend-разработчик");
+    assert.ok(
+      sizes.roleWidth >= sizes.textWidth &&
+        sizes.removeWidth === 44 &&
+        sizes.removeHeight === 44,
+      JSON.stringify(sizes),
+    );
+    await checkWidth();
+    if (process.env.CLIENT_SNAP)
+      await page.screenshot({ path: "dist/mobile-team.png" });
+    await role.selectOption("Frontend");
+    await button("Удалить из команды, Волкова Анна").first().click();
+    assert.equal(await label("Роль, Волкова Анна").count(), 1);
+    await button("Закрыть").click();
+    console.log("Team editor full roles and remove target at 390px OK", sizes);
+    await go("/");
+    await page.getByText("1 команда").waitFor();
+    await checkTimeLabels();
+    await checkWidth();
+    await button("Добавить команду в проект").click();
+    const form = page.locator("#assign-form");
+    const period = form.locator('[name="period"]');
+    const semesters = () =>
+      period.evaluate((input) => Array.from(input.list.options, (o) => o.value));
+    assert.deepEqual(await semesters(), [
+      "Весна 2024", "Осень 2024", "Весна 2025", "Осень 2025",
+      "Весна 2026", "Осень 2026", "Весна 2027", "Осень 2027",
+    ]);
+    await form.locator('[name="start"]').fill("2029-09-01");
+    assert.deepEqual((await semesters()).slice(-2), ["Весна 2029", "Осень 2029"]);
+    await form.locator("select").first().selectOption("1");
+    await form.locator("select").nth(1).selectOption("1");
+    await form.locator('[name="start"]').fill("2024-02-01");
+    await form.locator('[name="end"]').fill("2024-06-30");
+    await period.fill("Весна 2024");
+    await checkWidth();
+    await button("Сохранить").click();
+    await form.waitFor({ state: "detached" });
+    const savedTerm = writes.find((w) => w.id === "/project-teams").body;
+    assert.equal(savedTerm.period_name, "Весна 2024");
+    assert.equal(savedTerm.starts_on, "2024-02-01");
+    assert.equal(savedTerm.ends_on, "2024-06-30");
+    console.log("Semester suggestions and explicit assignment dates OK");
+    await page.getByRole("link", { name: "Спектр" }).click();
+    await page.getByRole("link", { name: "Контрольные точки" }).click();
+    console.log(
+      "Compact home, calendar, overnight and concurrent assignments OK",
+    );
+    const mark = label("Оценка, Волкова Анна").first();
+    const comment = label("Комментарий, Волкова Анна").first();
+    const point = label("Контрольная точка");
+    const saved = () => page.getByText(/Оценки общие для всех/).waitFor();
+    const key = "/project-teams/1/grades/1/";
+    await point.selectOption("КТ-1");
+    await mark.fill("101");
+    await page.getByText(/целое число/).waitFor();
+    assert.equal(gradeRecords.size, 0);
+    await mark.fill("0");
+    await point.selectOption("КТ-2");
+    await mark.fill("100");
+    await point.selectOption("КТ-3");
+    await mark.fill("80");
+    await comment.fill("Ответ");
+    await saved();
+    assert.deepEqual(
+      [1, 2, 3].map((p) => gradeRecords.get(key + p)?.score),
+      [0, 100, 80],
+    );
+    assert.equal(gradeRecords.get(key + "3").comment, "Ответ");
+    assert.equal(
+      await page
+        .locator('[aria-label="Оценки за весь период"] tbody tr')
+        .first()
+        .locator("td")
+        .last()
+        .textContent(),
+      "60",
+    );
+    await checkWidth();
+    fail = key + "3";
+    await comment.fill("Сохранить повторно");
+    await page.getByRole("alert").waitFor();
+    assert.equal(await comment.inputValue(), "Сохранить повторно");
+    await button("Повторить").click();
+    await saved();
+    assert.equal(gradeRecords.get(key + "3").comment, "Сохранить повторно");
+    const url = "https://example.org/demo";
+    fail = "/project-teams/1/artifacts";
+    await label("Артефакт").fill("Демо");
+    await label("Ссылка").fill(url);
+    await button("Добавить").click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(await label("Ссылка").inputValue(), url);
+    await mark.fill("");
+    await button("Добавить").click();
+    await page.getByRole("link", { name: url }).waitFor();
+    await saved();
+    assert.equal(gradeRecords.get(key + "3").score, null);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    assert.equal(await comment.inputValue(), "Сохранить повторно");
+    assert.equal(await mark.inputValue(), "");
+    await page.getByRole("link", { name: url }).waitFor();
+    assert.equal(artifacts.length, 1);
+    console.log("Artifact retry and concurrent grade write OK");
+    assert.deepEqual(await page.evaluate(() => ({ ...localStorage })), {
+      "vpike.token": "synthetic",
+      "vpike:1:meeting:1": JSON.stringify({ status: "canceled" }),
+    });
+    assert.deepEqual(errors, []);
+    console.log(
+      "Compact grades, rapid editing, zero, retry, reset and untouched legacy data OK",
+    );
+  } catch (e) {
+    console.error(
+      page.url(),
+      (await page.locator("body").innerText()).slice(0, 600),
+      errors,
+    );
+    throw e;
+  } finally {
+    await browser.close();
+  }
+}
+run().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

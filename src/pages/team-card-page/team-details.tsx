@@ -1,30 +1,35 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getRoster, type TeamDetail as Team } from "../../data/teams";
-import type { Project } from "../../data/projects";
-import { dateKey } from "../../data/date";
+import {
+  assignmentLabels,
+  assignmentStatus,
+  type Assignment,
+  type Project,
+} from "../../data/projects";
+import { practicumTime } from "../../data/date";
 import { TeamFormModal } from "../teams-page/team-form-modal";
 import styles from "./team-card-page.module.css";
 import shared from "../projects-page/projects-page.module.css";
 import card from "../project-card-page/project-card-page.module.css";
 
-type Props = { team: Team; project?: Project; period?: string };
+type Props = {
+  team: Team;
+  project?: Project;
+  period?: string;
+  assignment?: Assignment;
+};
 
 export function TeamHeading({
   team,
   project,
   period,
+  assignment,
   editable = true,
 }: Props & { editable?: boolean }) {
   const [editing, setEditing] = useState(false);
-  const active = project
-    ? team.history.some(
-        (p) =>
-          String(p.project_id) === project.slug &&
-          p.period_name === period &&
-          p.status === "active",
-      )
-    : team.active;
+  const status = assignment && assignmentStatus(assignment, team.asOf);
+  const active = status ? status === "active" : team.active;
   return (
     <div
       className={`${shared.heading} ${project ? styles.projectHeading : card.heading}`}
@@ -35,7 +40,11 @@ export function TeamHeading({
           <span
             className={`${shared.status} ${active ? shared.active : shared.completed}`}
           >
-            {active ? "Активна" : "Неактивна"}
+            {status
+              ? assignmentLabels[status]
+              : active
+                ? "Активна"
+                : "Неактивна"}
           </span>
         </div>
         <p>
@@ -68,19 +77,16 @@ function assignments(team: Team) {
   return team.history.map((p) => ({
     id: p.id,
     period: p.period_name,
-    active: p.status === "active",
-    status: p.status,
+    status: assignmentStatus(p, team.asOf),
     project: { slug: String(p.project_id), name: p.project_title },
   }));
 }
-export function ProjectHistory({ team, project, period }: Props) {
-  const items = assignments(team).filter(
-    (item) => item.project.slug !== project?.slug || item.period !== period,
-  );
+export function ProjectHistory({ team, project, assignment }: Props) {
+  const items = assignments(team).filter((item) => item.id !== assignment?.id);
   return (
     <section className={card.panel}>
       <h2>{project ? "Другие проекты команды" : "Проекты команды"}</h2>
-      {items.map(({ id, period, project, active, status }) => (
+      {items.map(({ id, period, project, status }) => (
         <Link
           key={id}
           className={card.item}
@@ -91,13 +97,9 @@ export function ProjectHistory({ team, project, period }: Props) {
             {project.name}
           </div>
           <span
-            className={`${shared.status} ${active ? shared.active : shared.completed}`}
+            className={`${shared.status} ${status === "active" ? shared.active : shared.completed}`}
           >
-            {active
-              ? "Активна"
-              : status === "paused"
-                ? "Приостановлена"
-                : "Завершена"}
+            {assignmentLabels[status]}
           </span>
         </Link>
       ))}
@@ -106,29 +108,27 @@ export function ProjectHistory({ team, project, period }: Props) {
   );
 }
 
-export function UpcomingMeeting({ team }: Props) {
-  const date = team.next && new Date(team.next.starts_at);
+export function UpcomingMeeting({ team, assignment }: Props) {
+  const next = team.next;
   const meeting =
-    date && team.next
-      ? {
-          id: team.next.id,
-          date: dateKey(date),
-          start: date.toTimeString().slice(0, 5),
-        }
+    next &&
+    (next.status === "scheduled" || next.status === "inProgress") &&
+    (!assignment || next.project_team_id === assignment.id)
+      ? { id: next.id, ...practicumTime(next.starts_at) }
       : null;
   return (
     <section className={card.panel}>
       <h2>Ближайшая встреча</h2>
       {meeting ? (
         <div className={card.item}>
-          <time dateTime={`${meeting.date}T${meeting.start}`}>
+          <time dateTime={next?.starts_at}>
             {new Date(meeting.date + "T12:00").toLocaleDateString("ru", {
               weekday: "short",
               day: "numeric",
               month: "short",
             })}
             <br />
-            {meeting.start}
+            {meeting.time}
           </time>
           <Link className={styles.openMeeting} to={`/meetings/${meeting.id}`}>
             Открыть →
@@ -171,7 +171,12 @@ export function TeamRoster({ team, project }: Props) {
           <tbody>
             {members.map((member) => (
               <tr key={member.membershipId}>
-                <td>{member.name}</td>
+                <td>
+                  <span>{member.name}</span>
+                  <small className={styles.detail}>
+                    {member.university} · №{member.studentId}
+                  </small>
+                </td>
                 <td data-label="Группа">{member.group}</td>
                 <td data-label="Роль в команде">{member.role}</td>
                 <td data-label="Другие практикумы">

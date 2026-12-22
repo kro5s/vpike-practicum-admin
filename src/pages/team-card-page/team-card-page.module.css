@@ -25,6 +25,7 @@
 }
 .column {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 32px;
 }
@@ -100,6 +101,7 @@ div.projectHeading {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   overflow-x: auto;
   margin-bottom: 32px;
@@ -145,6 +147,7 @@ div.projectHeading {
 .filters {
   max-width: 100%;
   display: flex;
+  flex-wrap: wrap;
   background: white;
   border-radius: 12px;
   padding: 2px;
@@ -167,7 +170,7 @@ div.projectHeading {
   color: white;
 }
 .meetings {
-  max-width: 716px;
+  max-width: 1060px;
 }
 .meetings > div:first-child {
   padding-block: 12px;
@@ -184,8 +187,8 @@ div.projectHeading {
 .meetings th:nth-child(3) {
   width: 84px;
 }
-.meetings th:nth-child(5) {
-  width: 144px;
+.meetings th:last-child {
+  width: 158px;
 }
 .completed {
   background: #dbf6e7;
@@ -277,9 +280,6 @@ div.projectHeading {
 .artifacts dl > div {
   padding-block: 16px;
 }
-.artifacts dl > div:first-child {
-  color: #646265;
-}
 .artifacts dl > div + div {
   border-top: 1px solid #eef0f3;
 }
@@ -291,4 +291,29 @@ div.projectHeading {
 
 .grades select {
   min-width: 81px;
+}
+.detail {
+  color: #586574;
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.artifacts {
+  min-width: 0;
+}
+.grades input[aria-invalid="true"] {
+  border-color: #a02b23;
+}
+.grades input[inputmode="numeric"] {
+  min-width: 66px;
+  max-width: 96px;
+}
+@media (max-width: 760px) {
+  .grades input {
+    font-size: 16px;
+    height: 44px;
+  }
+  .tabs {
+    gap: 8px 16px;
+  }
 }

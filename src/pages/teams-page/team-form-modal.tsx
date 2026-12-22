@@ -1,7 +1,14 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useStudents, studentRole } from "../../data/students";
-import { api, useSave, useUniversities, useResource } from "../../data/api";
-import { dateKey } from "../../data/date";
+import {
+  api,
+  useSave,
+  useUniversities,
+  useResource,
+  useList,
+  useToday,
+} from "../../data/api";
 import { type Member, type TeamDetail as Team } from "../../data/teams";
 import { FormDialog } from "../projects-page/components/project-form-modal/form-dialog";
 import styles from "./teams-page.module.css";
@@ -16,6 +23,7 @@ type Membership = {
   id: number;
   student_id: number;
   joined_on: string;
+  left_on: string | null;
   role: string;
 };
 export function TeamFormModal(props: Props) {
@@ -26,10 +34,10 @@ export function TeamFormModal(props: Props) {
   );
 }
 function ExistingTeamForm(props: Props & { team: Team }) {
-  const form = useResource<{ members: Membership[] }>(
-    "/teams/" + props.team.slug + "/form",
+  const memberships = useList<Membership>(
+    "/teams/" + props.team.slug + "/members",
   );
-  return <TeamEditor {...props} memberships={form.members} />;
+  return <TeamEditor {...props} memberships={memberships} />;
 }
 function TeamEditor({
   team,
@@ -38,35 +46,45 @@ function TeamEditor({
   memberships,
 }: Props & { memberships: Membership[] }) {
   const students = useStudents();
+  const today = useToday();
+  const future = memberships.filter((m) => m.joined_on > today);
+  const ends = new Map(memberships.map((m) => [m.id, m.left_on]));
+  const cancel = useSave(
+    (id: number) => api("/teams/" + team!.slug + "/members/" + id, "DELETE"),
+    () => {},
+  );
   const universities = useUniversities();
-  const roles = useResource<string[]>("/lookups/team-roles");
+  const roles = useResource<string[]>("/lookups/team-roles").filter(
+    (role) => role !== "member",
+  );
   const [name, setName] = useState(team?.name ?? "");
   const [university, setUniversity] = useState(
     String(team?.universityId ?? ""),
   );
   const [query, setQuery] = useState("");
   const [original] = useState<Member[]>(() =>
-    memberships.map((m) => {
-      const student = students.find((s) => s.id === m.student_id);
-      if (!student)
-        throw new Error(
-          "Не удалось найти участника команды. Обновите список студентов.",
-        );
-      return {
-        membershipId: m.id,
-        studentId: student.id,
-        name: student.name,
-        group: student.group,
-        university: student.university,
-        role: m.role,
-        current: true,
-        practices: [],
-      };
-    }),
+    memberships
+      .filter((m) => m.joined_on <= today && (!m.left_on || m.left_on >= today))
+      .map((m) => {
+        const student = students.find((s) => s.id === m.student_id);
+        if (!student)
+          throw new Error(
+            "Не удалось найти участника команды. Обновите список студентов.",
+          );
+        return {
+          membershipId: m.id,
+          studentId: student.id,
+          name: student.name,
+          group: student.group,
+          university: student.university,
+          role: roles.includes(m.role) ? m.role : "",
+          current: true,
+          practices: [],
+        };
+      }),
   );
   const [members, setMembers] = useState<Member[]>(original);
   const save = useSave(async () => {
-    const today = team?.asOf ?? dateKey(new Date());
     const fields = {
       name: name.trim(),
       university_id: Number(university) || null,
@@ -101,13 +119,14 @@ function TeamEditor({
           `${student.name} ${student.group}`
             .toLocaleLowerCase("ru")
             .includes(search) &&
-          !members.some((m) => m.studentId === student.id),
+          !members.some((m) => m.studentId === student.id) &&
+          !future.some((m) => m.student_id === student.id),
       )
     : [];
   return (
     <FormDialog
-      pending={save.isPending}
-      error={save.error}
+      pending={save.isPending || cancel.isPending}
+      error={save.error ?? cancel.error}
       className={members.length ? styles.edit : styles.create}
       title={team ? "Редактировать" : "Новая команда"}
       submit={team ? "Сохранить" : "Создать"}
@@ -121,6 +140,7 @@ function TeamEditor({
         Название
         <input
           required
+          maxLength={200}
           pattern=".*\S.*"
           placeholder="Введите название команды"
           value={name}
@@ -129,6 +149,12 @@ function TeamEditor({
           }}
         />
       </label>
+      {!students.length && (
+        <small>
+          Чтобы добавить участника,{" "}
+          <Link to="/students?create=1">создайте студента</Link>.
+        </small>
+      )}
       <label>
         Вуз
         <select
@@ -168,14 +194,15 @@ function TeamEditor({
                         university: student.university,
                         name: student.name,
                         group: student.group,
-                        role: roles[0] ?? "member",
+                        role: "",
                         practices: [],
                       },
                     ]);
                     setQuery("");
                   }}
                 >
-                  {student.name} · {student.group}
+                  {student.name} · {student.group} · {student.university} · №
+                  {student.id}
                 </button>
               ))
             : "Студентов не найдено"}
@@ -195,13 +222,21 @@ function TeamEditor({
           </div>
           {members.map((member) => (
             <div key={member.studentId}>
-              <span>{member.name}</span>
+              <span>
+                {member.name}
+                <small>№{member.studentId}</small>
+                {member.membershipId && ends.get(member.membershipId) && (
+                  <small>По {ends.get(member.membershipId)} включительно</small>
+                )}
+              </span>
               <span>
                 <small>{member.university}</small>
                 {member.group}
               </span>
               <select
+                required
                 aria-label={`Роль, ${member.name}`}
+                aria-description={`${member.group} · ${member.university} · №${member.studentId}`}
                 value={member.role}
                 onChange={(e) =>
                   setMembers(
@@ -211,7 +246,10 @@ function TeamEditor({
                   )
                 }
               >
-                {[...new Set([member.role, ...roles])].map((role) => (
+                <option value="" disabled hidden>
+                  Выберите роль
+                </option>
+                {roles.map((role) => (
                   <option key={role} value={role}>
                     {studentRole(role)}
                   </option>
@@ -220,6 +258,11 @@ function TeamEditor({
               <button
                 type="button"
                 aria-label={`Удалить из команды, ${member.name}`}
+                aria-description={`${member.group} · ${member.university} · №${member.studentId}`}
+                disabled={
+                  !!member.membershipId &&
+                  ends.get(member.membershipId) === today
+                }
                 onClick={() => setMembers(members.filter((m) => m !== member))}
               >
                 ×
@@ -228,10 +271,33 @@ function TeamEditor({
           ))}
         </div>
       )}
-      {team && (
-        <small>
-          Для исключённых участников сегодня будет последним днём в команде.
-        </small>
+      {future.length > 0 && (
+        <section>
+          <strong>Будущие вступления</strong>
+          {future.map((m) => {
+            const student = students.find((s) => s.id === m.student_id);
+            return (
+              <div key={m.id} className={styles.future}>
+                {student?.name} · {student?.group} · №{m.student_id} · с{" "}
+                {m.joined_on}
+                <button
+                  type="button"
+                  disabled={cancel.isPending || save.isPending}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "Отменить будущее вступление? Изменение сохранится сразу.",
+                      )
+                    )
+                      cancel.mutate(m.id);
+                  }}
+                >
+                  Отменить вступление
+                </button>
+              </div>
+            );
+          })}
+        </section>
       )}
     </FormDialog>
   );

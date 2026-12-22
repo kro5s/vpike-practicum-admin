@@ -18,7 +18,7 @@ export type Membership = {
 export type StudentRow = StudentRead & {
   university: University;
   current_memberships: Membership[];
-  periods: { period_name: string }[];
+  periods: { period_name: string; team_id: number; team_name: string }[];
 };
 export function studentView(row: StudentRow) {
   const memberships = row.current_memberships;
@@ -34,6 +34,8 @@ export function studentView(row: StudentRow) {
     team: memberships.map((m) => m.team_name).join(", ") || "—",
     role: memberships.map((m) => studentRole(m.role)).join(", ") || "—",
     teams: memberships.map((m) => m.team_name),
+    teamIds: memberships.map((m) => m.team_id),
+    history: row.periods,
     terms: [...new Set(row.periods.map((p) => p.period_name))],
   };
 }
@@ -41,6 +43,7 @@ export function useStudents() {
   return useList<StudentRow>("/pages/students").map(studentView);
 }
 export function studentRole(role: string) {
+  if (role.trim().toLowerCase() === "member") return "—";
   return role === "Backend" || role === "Frontend"
     ? `${role}-разработчик`
     : role;

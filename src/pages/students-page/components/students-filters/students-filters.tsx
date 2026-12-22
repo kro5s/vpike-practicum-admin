@@ -10,6 +10,7 @@ type Props = {
   university: string;
   onUniversityChange: (value: string) => void;
   team: string;
+  teams: string[];
   onTeamChange: (value: string) => void;
   term?: string;
 
@@ -74,7 +75,7 @@ export function StudentsFilters(props: Props) {
         label="Все команды"
         value={props.team}
         onChange={props.onTeamChange}
-        options={["", ...new Set(props.students.flatMap((s) => s.teams))]}
+        options={["", ...props.teams]}
         className={filters.team}
       />
       <FilterSelect

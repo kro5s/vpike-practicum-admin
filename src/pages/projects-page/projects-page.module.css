@@ -164,6 +164,11 @@
 .tableScroll:focus-visible {
   outline: 2px solid #3360a2;
 }
+.empty {
+  color: #646265;
+  padding: 18px;
+  text-align: center;
+}
 .table {
   min-width: 960px;
   width: 100%;
@@ -271,8 +276,11 @@
   :is(.tableScroll, .stacked) tr + tr {
     border-top: 1px solid #eef0f3;
   }
-  :is(.tableScroll, .stacked) table tr td {
+  :is(.tableScroll, .stacked) table tbody tr > :is(td, th) {
     display: block;
+    width: auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 0;
     text-align: left;
     border: 0;
@@ -288,5 +296,17 @@
     color: #646265;
     font-size: 12px;
     line-height: 20px;
+  }
+}
+@container directory (680px <= width < 1060px) {
+  .stacked table {
+    min-width: 0;
+    table-layout: auto;
+  }
+  .stacked table tr > :is(td, th) {
+    width: auto;
+    white-space: normal;
+    padding: 12px 8px;
+    overflow-wrap: anywhere;
   }
 }

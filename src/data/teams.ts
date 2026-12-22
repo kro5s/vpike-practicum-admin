@@ -1,6 +1,6 @@
 import { useList, useOverview, type Page, type University } from "./api";
 import type { Assignment } from "./projects";
-import type { StudentRead } from "./students";
+import { studentRole, type StudentRead } from "./students";
 import type { MeetingRead } from "./meetings";
 export type Member = {
   studentId: number;
@@ -67,18 +67,32 @@ export function useTeam(id: number, assignment?: number) {
       p.starts_on <= data.as_of &&
       (!p.ends_on || p.ends_on >= data.as_of),
   );
-  const roster: Member[] = data.members.items.map((m) => ({
-    membershipId: m.id,
-    studentId: m.student.id,
-    name: m.student.full_name,
-    group: m.student.study_group,
-    university: m.university.name,
-    role: m.role,
-    current: m.is_current,
-    practices: m.other_practicums.map(
-      (p) => p.project_title + " · " + p.period_name,
-    ),
-  }));
+  // A student can return after a break within the same assignment. There
+  // is still only one grade per student and checkpoint.
+  const rosterByStudent = new Map<number, Member>();
+  for (const m of data.members.items) {
+    const previous = rosterByStudent.get(m.student.id);
+    const roles = new Set(previous?.role.split(", "));
+    roles.add(studentRole(m.role));
+    if (roles.size > 1) roles.delete("—");
+    rosterByStudent.set(m.student.id, {
+      membershipId: m.id,
+      studentId: m.student.id,
+      name: m.student.full_name,
+      group: m.student.study_group,
+      university: m.university.name,
+      role: [...roles].join(", "),
+      current: m.is_current || !!previous?.current,
+      practices: [
+        ...new Set(
+          m.other_practicums.map(
+            (p) => p.project_title + " · " + p.period_name,
+          ),
+        ),
+      ],
+    });
+  }
+  const roster = [...rosterByStudent.values()];
   return {
     ...teamView({
       ...data.team,

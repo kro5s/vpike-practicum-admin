@@ -1,4 +1,6 @@
+import { apiError } from "./errors";
 import {
+  type QueryClient,
   useMutation,
   useQueryClient,
   useSuspenseQuery,
@@ -39,27 +41,26 @@ export async function api<T>(
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     body: JSON.stringify(body),
+  }).catch((error) => {
+    if (signal?.aborted) throw error;
+    throw new Error(
+      "Не удалось связаться с сервером. Проверьте подключение и повторите попытку.",
+    );
   });
   if (!response.ok) {
     if (response.status === 401) {
       if (path === "/auth/login") throw new Error("Неверная почта или пароль");
-      if (path === "/auth/change-password")
+      if (path === "/auth/change-password") {
+        // The API also returns 401 for a wrong current password. Distinguish
+        // it from an expired/revoked session before keeping the user logged in.
+        await api<Account>("/auth/me");
         throw new Error("Проверьте текущий пароль");
+      }
       if (token && token === localStorage.getItem(sessionKey)) setToken(null);
       throw new Error("Войдите заново");
     }
     const detail = (await response.json().catch(() => null))?.detail;
-    if (Array.isArray(detail))
-      throw new Error(
-        detail.map((e) => e.loc?.at(-1) + " — " + e.msg).join(", "),
-      );
-    throw new Error(
-      typeof detail === "string"
-        ? detail
-        : response.status === 409
-          ? "Такая запись уже существует"
-          : `Ошибка сервера (${response.status})`,
-    );
+    throw new Error(apiError(path, response.status, detail));
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }
@@ -100,6 +101,14 @@ export function useList<T>(path: string) {
 }
 export const useUniversities = () => useList<University>("/universities");
 export const useMe = () => useResource<Account>("/auth/me");
+export const useToday = () => useResource<string>("/lookups/today");
+
+// Invalidation alone lets a remounted screen render its previous snapshot
+// while the GET is in flight. Drop inactive screens before navigating to them.
+export function refreshAfterWrite(client: QueryClient) {
+  client.removeQueries({ queryKey: ["api"], type: "inactive" });
+  return client.invalidateQueries({ queryKey: ["api"] });
+}
 
 export function useSave<T, R>(
   mutationFn: (value: T) => Promise<R>,
@@ -109,7 +118,7 @@ export function useSave<T, R>(
   return useMutation({
     mutationFn,
     onSuccess: async (result) => {
-      await client.invalidateQueries({ queryKey: ["api"] });
+      await refreshAfterWrite(client);
       done(result);
     },
   });

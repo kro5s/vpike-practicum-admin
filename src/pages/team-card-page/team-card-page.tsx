@@ -1,4 +1,4 @@
-import { Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
 import { useTeam, type TeamDetail } from "../../data/teams";
@@ -17,7 +17,9 @@ import shared from "../projects-page/projects-page.module.css";
 export function TeamCardPage() {
   const { teamId } = useParams();
   const [params] = useSearchParams();
-  const team = useTeam(Number(teamId));
+  // An assignment URL always reads its own overview, even if the general
+  // team page is still cached from before the assignment was created.
+  const team = useTeam(Number(teamId), Number(params.get("assignment")));
   const assignment = team.history.find((a) =>
     params.has("assignment")
       ? String(a.id) === params.get("assignment")
@@ -25,8 +27,6 @@ export function TeamCardPage() {
         a.period_name === params.get("period"),
   );
   useDocumentTitle(team.name);
-  if (params.has("project") && !assignment)
-    return <Navigate replace to={"/teams/" + team.slug} />;
   return (
     <div className={shared.application}>
       <AppSidebar />
@@ -37,6 +37,11 @@ export function TeamCardPage() {
           team={team}
           assignment={assignment}
         />
+      ) : params.has("assignment") || params.has("project") ? (
+        <main className={shared.main}>
+          <p>Не удалось найти выбранное назначение.</p>
+          <Link to={"/teams/" + team.slug}>Все проекты команды</Link>
+        </main>
       ) : (
         <main className={shared.main}>
           <TeamHeading team={team} />
@@ -63,7 +68,6 @@ function AssignmentPage({
   return (
     <TeamProject
       team={historical}
-      currentTeam={team}
       project={project}
       period={assignment.period_name}
       assignment={assignment}

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useList } from "../../data/api";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
 import { useStudents } from "../../data/students";
@@ -12,11 +14,25 @@ import addIcon from "../../assets/icons/icon-01.svg";
 export function StudentsPage() {
   useDocumentTitle("Студенты");
   const students = useStudents();
+  const teams = useList<{ id: number; name: string }>("/teams");
+  const names = new Map<string, number>();
+  for (const t of teams) names.set(t.name, (names.get(t.name) ?? 0) + 1);
+  const teamOptions = new Map(
+    teams.map((t) => [
+      names.get(t.name) === 1 ? t.name : t.name + " · №" + t.id,
+      t.id,
+    ]),
+  );
+  const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [university, setUniversity] = useState("");
   const [team, setTeam] = useState("");
   const [term, setTerm] = useState<string>();
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useState(params.has("create"));
+  function closeEditor() {
+    setIsCreateOpen(false);
+    if (params.has("create")) setParams({}, { replace: true });
+  }
 
   const query = search.trim().toLocaleLowerCase("ru");
   const filteredStudents = students.filter(
@@ -26,8 +42,13 @@ export function StudentsPage() {
           .toLocaleLowerCase("ru")
           .includes(query)) &&
       (!university || student.university === university) &&
-      (!team || student.teams.includes(team)) &&
-      (!term || student.terms.includes(term)),
+      (term
+        ? student.history.some(
+            (p) =>
+              p.period_name === term &&
+              (!team || p.team_id === teamOptions.get(team)),
+          )
+        : !team || student.teamIds.includes(teamOptions.get(team)!)),
   );
   const highlightedTerm = term ?? "";
   function resetFilters() {
@@ -58,6 +79,7 @@ export function StudentsPage() {
         </div>
         <StudentsFilters
           students={students}
+          teams={[...teamOptions.keys()]}
           search={search}
           onSearchChange={setSearch}
           university={university}
@@ -77,10 +99,10 @@ export function StudentsPage() {
       </main>
       {isCreateOpen && (
         <StudentFormModal
-          onClose={() => setIsCreateOpen(false)}
+          onClose={closeEditor}
           onSave={() => {
             resetFilters();
-            setIsCreateOpen(false);
+            closeEditor();
           }}
         />
       )}
