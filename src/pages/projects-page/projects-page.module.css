@@ -170,7 +170,6 @@
   text-align: center;
 }
 .table {
-  min-width: 960px;
   width: 100%;
   border-spacing: 0;
   table-layout: fixed;
@@ -197,16 +196,16 @@
   line-height: 24px;
 }
 .table th:nth-child(2) {
-  width: 236px;
+  width: 20%;
 }
 .table th:nth-child(3) {
-  width: 284px;
+  width: 23%;
 }
 .table th:nth-child(4) {
-  width: 128px;
+  width: 12%;
 }
 .table th:nth-child(5) {
-  width: 107px;
+  width: 14%;
 }
 .table a {
   color: inherit;
@@ -254,7 +253,7 @@
 .stacked {
   container: directory / inline-size;
 }
-@container directory (width < 680px) {
+@container directory (width < 760px) {
   .tableScroll table,
   .stacked table {
     display: block;
@@ -298,15 +297,18 @@
     line-height: 20px;
   }
 }
-@container directory (680px <= width < 1060px) {
-  .stacked table {
-    min-width: 0;
-    table-layout: auto;
-  }
-  .stacked table tr > :is(td, th) {
-    width: auto;
+@container directory (760px <= width < 1060px) {
+  :is(.tableScroll, .stacked) table tr > :is(td, th) {
     white-space: normal;
     padding: 12px 8px;
     overflow-wrap: anywhere;
   }
+}
+
+:is(.tableScroll, .stacked) table :is(th, td) {
+  overflow-wrap: anywhere;
+}
+:is(.tableScroll, .stacked) td span {
+  max-width: 100%;
+  white-space: normal;
 }

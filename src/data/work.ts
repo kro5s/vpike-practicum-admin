@@ -1,4 +1,4 @@
-import { useResource } from "./api";
+import { useRecordData } from "./api";
 
 export type Artifact = { name: string; url: string };
 export type Grade = {
@@ -14,7 +14,7 @@ export type Work = {
 };
 
 export const workPath = (id: number) => "/project-teams/" + id + "/work";
-export const useWork = (id: number) => useResource<Work>(workPath(id));
+export const useWork = (id: number) => useRecordData<Work>(workPath(id));
 
 export function gradeKey(student: number, checkpoint: number) {
   return student + ":" + checkpoint;

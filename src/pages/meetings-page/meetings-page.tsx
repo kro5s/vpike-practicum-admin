@@ -1,11 +1,15 @@
-import { useMemo, useRef, useState } from "react";
+import { LoadingRow, Spinner } from "../../components/loading";
+import { MeetingButton } from "../meeting-card-page";
+import { useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { meetingsOn, useMeetings, statusLabels } from "../../data/meetings";
-import { useTeams } from "../../data/teams";
-import { dateKey, practicumInstant } from "../../data/date";
-import { useList, useToday, type Account } from "../../data/api";
+import { PeriodPicker, shiftDay, weekOf, type Period } from "./period-picker";
+import { useMeetingRows, statusLabels } from "../../data/meetings";
+import type { Assignment } from "../../data/projects";
+import { useTeamRows } from "../../data/teams";
+import { dateKey, practicumInstant, practicumTime } from "../../data/date";
+import { useRows, useRecordData, type Account } from "../../data/api";
 import shared from "../projects-page/projects-page.module.css";
 import { MeetingDialog } from "./meeting-dialog";
 import addIcon from "../../assets/icons/icon-01.svg";
@@ -14,12 +18,6 @@ import styles from "./meetings-page.module.css";
 import { useDocumentTitle } from "../../hooks/use-document-title";
 
 type ViewMode = "list" | "month";
-
-function startOfWeek(date: Date) {
-  const result = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  result.setDate(result.getDate() - ((result.getDay() + 6) % 7));
-  return result;
-}
 
 function formatShortDate(value: string) {
   const date = new Date(`${value}T12:00:00`);
@@ -32,88 +30,75 @@ function formatShortDate(value: string) {
     .replaceAll(".", "");
 }
 
-function formatRange(date: Date) {
-  const first = startOfWeek(date);
-  const last = new Date(first);
-  last.setDate(first.getDate() + 6);
-  const format = new Intl.DateTimeFormat("ru-RU", {
-    day: "numeric",
-    month: "long",
-  });
-  return `${format.format(first)} - ${format.format(last)} ${last.getFullYear()}`;
-}
-
 export function MeetingsPage() {
   useDocumentTitle("Встречи");
   const { state } = useLocation();
-  const today = useToday();
+  const day = useRecordData<string>("/lookups/today");
+  const today = day ?? practicumTime(new Date().toISOString()).date;
 
   const [mode, setMode] = useState<ViewMode>(
     state?.mode === "month" ? "month" : "list",
   );
-  const [focusDate, setFocusDate] = useState(
-    () => new Date((state?.date ?? today) + "T12:00:00"),
+  const [chosenDate, setFocusDate] = useState<Date | null>(null);
+  const focusDate = useMemo(
+    () => chosenDate ?? new Date((state?.date ?? today) + "T12:00:00"),
+    [chosenDate, state?.date, today],
   );
   const [team, setTeam] = useState("");
   const [curator, setCurator] = useState("");
   const [onlyMine, setOnlyMine] = useState(false);
   const [showCanceled, setShowCanceled] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const optionsRef = useRef<HTMLDetailsElement>(null);
 
-  const rangeStart = startOfWeek(
-    mode === "list"
-      ? focusDate
-      : new Date(focusDate.getFullYear(), focusDate.getMonth(), 1),
-  );
-  const rangeEnd = new Date(rangeStart);
-  rangeEnd.setDate(rangeStart.getDate() + (mode === "list" ? 7 : 42));
-  const meetingList = useMeetings({
+  const [selectedPeriod, setSelectedPeriod] = useState<Period | null>(null);
+  const period = selectedPeriod ?? weekOf(focusDate);
+  const monthStart = weekOf(
+    new Date(focusDate.getFullYear(), focusDate.getMonth(), 1, 12),
+  ).from;
+  const rangeStart = mode === "list" ? period.from : monthStart;
+  const rangeEnd =
+    mode === "list" ? shiftDay(period.to, 1) : shiftDay(monthStart, 42);
+  const meetingList = useMeetingRows({
     starts_from: practicumInstant(dateKey(rangeStart)),
     starts_before: practicumInstant(dateKey(rangeEnd)),
   });
-  function visibleMeetings(date: string) {
-    return meetingsOn(meetingList, date).filter(
-      (meeting) =>
-        (meeting.status !== "canceled" || showCanceled) &&
-        (!team || meeting.teamSlug === team) &&
-        (!curator ||
-          meeting.curators.some((c) => c.account_id === Number(curator))) &&
-        (!onlyMine || meeting.mine),
-    );
-  }
-  const teamOptions = useTeams().map((t) => [t.slug, t.name]);
-  const curators = [...useList<Account>("/accounts?system_role=curator")].sort(
-    (a, b) => a.full_name.localeCompare(b.full_name, "ru"),
+  const filteredMeetings = (meetingList ?? []).filter(
+    (meeting) =>
+      meeting.date >= dateKey(rangeStart) &&
+      meeting.date < dateKey(rangeEnd) &&
+      (meeting.status !== "canceled" || showCanceled) &&
+      (!team || meeting.teamSlug === team) &&
+      (!curator ||
+        meeting.curators.some((c) => c.account_id === Number(curator))) &&
+      (!onlyMine || meeting.mine),
   );
-  const weekStart = startOfWeek(focusDate);
-  const weekMeetings = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(weekStart);
-    date.setDate(date.getDate() + index);
-    return visibleMeetings(dateKey(date));
-  }).flat();
-  const monthCells = useMemo(() => {
-    const first = new Date(
-      focusDate.getFullYear(),
-      focusDate.getMonth(),
-      1,
-      12,
-    );
-    const gridStart = startOfWeek(first);
-    return Array.from({ length: 42 }, (_, index) => {
-      const date = new Date(gridStart);
-      date.setDate(gridStart.getDate() + index);
-      return date;
-    });
-  }, [focusDate]);
+  const assignments = useRows<Assignment>("/project-teams");
+  const projectIds = useMemo(
+    () => new Map(assignments?.map((a) => [a.id, a.project_id])),
+    [assignments],
+  );
+  const teamRows = useTeamRows();
+  const teams = teamRows ?? [];
+  const universities = new Map(teams.map((t) => [t.slug, t.university]));
+  const teamOptions = teams.map((t) => [t.slug, t.name]);
+  const accountRows = useRows<Account>("/accounts?system_role=curator");
+  const curators = [...(accountRows ?? [])].sort((a, b) =>
+    a.full_name.localeCompare(b.full_name, "ru"),
+  );
+  const loading = !meetingList || !day || !accountRows || !teamRows;
+  const monthCells = Array.from({ length: 42 }, (_, index) =>
+    shiftDay(monthStart, index),
+  );
 
-  function changeDate(direction: number) {
-    setFocusDate((date) => {
-      const next = new Date(date);
-      if (mode === "list") next.setDate(date.getDate() + direction * 7);
-      else next.setMonth(date.getMonth() + direction, 1);
-      return next;
-    });
+  function changeMonth(direction: number) {
+    setFocusDate(
+      new Date(
+        focusDate.getFullYear(),
+        focusDate.getMonth() + direction,
+        1,
+        12,
+      ),
+    );
   }
 
   function goToToday() {
@@ -137,39 +122,81 @@ export function MeetingsPage() {
         </div>
 
         <div className={styles.toolbar}>
-          <button
-            className={styles.todayButton}
-            type="button"
-            onClick={goToToday}
-          >
-            Сегодня
-          </button>
-          <div className={styles.dateControls} aria-label="Период встреч">
-            <button
-              type="button"
-              aria-label="Предыдущий период"
-              onClick={() => changeDate(-1)}
-            >
-              <img src={chevronIcon} alt="" />
-            </button>
-            <button
-              type="button"
-              aria-label="Следующий период"
-              onClick={() => changeDate(1)}
-            >
-              <img src={chevronIcon} alt="" />
-            </button>
-          </div>
-          <h2 className={styles.dateHeading}>
-            {mode === "list"
-              ? formatRange(focusDate)
-              : new Intl.DateTimeFormat("ru-RU", {
+          {mode === "list" ? (
+            <PeriodPicker
+              value={period}
+              today={today}
+              onChange={(next) => {
+                setSelectedPeriod(next);
+                setFocusDate(next.from);
+              }}
+            />
+          ) : (
+            <>
+              <button
+                className={styles.todayButton}
+                type="button"
+                onClick={goToToday}
+              >
+                Сегодня
+              </button>
+              <div className={styles.dateControls} aria-label="Период встреч">
+                <button
+                  type="button"
+                  aria-label="Предыдущий месяц"
+                  onClick={() => changeMonth(-1)}
+                >
+                  <img src={chevronIcon} alt="" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Следующий месяц"
+                  onClick={() => changeMonth(1)}
+                >
+                  <img src={chevronIcon} alt="" />
+                </button>
+              </div>
+              <h2 className={styles.dateHeading}>
+                {new Intl.DateTimeFormat("ru-RU", {
                   month: "long",
                   year: "numeric",
                 })
                   .format(focusDate)
                   .replace(/ г\.$/, "")}
-          </h2>
+              </h2>
+            </>
+          )}
+          <div
+            className={styles.viewSwitch}
+            role="group"
+            aria-label="Вид календаря"
+          >
+            <button
+              className={mode === "month" ? styles.selectedView : ""}
+              type="button"
+              aria-pressed={mode === "month"}
+              onClick={() => {
+                setSelectedPeriod(period);
+                setMode("month");
+              }}
+            >
+              Месяц
+            </button>
+            <button
+              className={mode === "list" ? styles.selectedView : ""}
+              type="button"
+              aria-pressed={mode === "list"}
+              onClick={() => setMode("list")}
+            >
+              Список
+            </button>
+          </div>
+        </div>
+        <div
+          className={styles.filters}
+          role="group"
+          aria-label="Фильтры встреч"
+        >
           <label className={styles.select}>
             <select
               aria-label="Команда"
@@ -185,96 +212,52 @@ export function MeetingsPage() {
             </select>
             <img src={chevronIcon} alt="" />
           </label>
-          <details
-            className={styles.options}
-            ref={optionsRef}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget))
-                event.currentTarget.open = false;
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && optionsRef.current) {
-                optionsRef.current.open = false;
-                optionsRef.current.querySelector("summary")?.focus();
-              }
-            }}
-          >
-            <summary
-              aria-label="Дополнительные фильтры"
-              className={styles.moreButton}
+          <label className={styles.select}>
+            <select
+              aria-label="Куратор"
+              value={curator}
+              onChange={(event) => setCurator(event.target.value)}
             >
-              ⋮
-            </summary>
-            <div className={styles.filters}>
-              <label className={styles.select}>
-                <select
-                  aria-label="Куратор"
-                  value={curator}
-                  onChange={(event) => setCurator(event.target.value)}
-                >
-                  <option value="">Все кураторы</option>
-                  {curators.map(({ id, full_name, email }) => (
-                    <option key={id} value={id}>
-                      {full_name} · {email}
-                    </option>
-                  ))}
-                </select>
-                <img src={chevronIcon} alt="" />
-              </label>
-              <label className={styles.onlyMine}>
-                <input
-                  type="checkbox"
-                  checked={onlyMine}
-                  onChange={(event) => setOnlyMine(event.target.checked)}
-                />
-                Только мои
-              </label>
-              <label className={styles.onlyMine}>
-                <input
-                  type="checkbox"
-                  checked={showCanceled}
-                  onChange={(event) => setShowCanceled(event.target.checked)}
-                />
-                Показать отменённые встречи
-              </label>
-            </div>
-          </details>
-          <div
-            className={styles.viewSwitch}
-            role="group"
-            aria-label="Вид календаря"
-          >
-            <button
-              className={mode === "month" ? styles.selectedView : ""}
-              type="button"
-              aria-pressed={mode === "month"}
-              onClick={() => setMode("month")}
-            >
-              Месяц
-            </button>
-            <button
-              className={mode === "list" ? styles.selectedView : ""}
-              type="button"
-              aria-pressed={mode === "list"}
-              onClick={() => setMode("list")}
-            >
-              Список
-            </button>
-          </div>
+              <option value="">Все кураторы</option>
+              {curators.map(({ id, full_name, email }) => (
+                <option key={id} value={id}>
+                  {full_name} · {email}
+                </option>
+              ))}
+            </select>
+            <img src={chevronIcon} alt="" />
+          </label>
+          <label className={styles.checkbox}>
+            <input
+              type="checkbox"
+              checked={onlyMine}
+              onChange={(event) => setOnlyMine(event.target.checked)}
+            />
+            Только мои
+          </label>
+          <label className={styles.checkbox}>
+            <input
+              type="checkbox"
+              checked={showCanceled}
+              onChange={(event) => setShowCanceled(event.target.checked)}
+            />
+            Показать отменённые встречи
+          </label>
         </div>
         {mode === "list" ? (
           <div
             className={`${styles.tableScroll} ${shared.stacked}`}
             role="region"
-            aria-label="Встречи за выбранную неделю"
+            aria-label="Встречи за выбранный период"
             tabIndex={0}
           >
             <table className={styles.table}>
               <caption className={styles.visuallyHidden}>
-                Встречи за неделю
+                Встречи за выбранный период
               </caption>
               <thead>
                 <tr>
+                  <th scope="col">Название</th>
                   <th scope="col">Дата</th>
                   <th scope="col">Время</th>
                   <th scope="col">Команда</th>
@@ -284,59 +267,103 @@ export function MeetingsPage() {
                 </tr>
               </thead>
               <tbody>
-                {weekMeetings.map((meeting) => (
-                  <tr key={meeting.id}>
-                    <th scope="row">
-                      <Link
-                        className={styles.dateLink}
-                        to={`/meetings/${meeting.id}`}
-                        state={{ mode }}
-                      >
-                        <time dateTime={meeting.date}>
-                          {formatShortDate(meeting.date)}
-                        </time>
-                        {meeting.title}
-                      </Link>
-                    </th>
-                    <td data-label="Время начала">
-                      <time dateTime={meeting.starts_at}>{meeting.start}</time>
-                    </td>
-                    <td data-label="Команда">
-                      <Link
-                        className={styles.teamLink}
-                        to={
-                          `/teams/${meeting.teamSlug}` +
-                          (meeting.project_team_id
-                            ? "?assignment=" + meeting.project_team_id
-                            : "")
-                        }
-                      >
-                        {meeting.team}
-                      </Link>
-                      <small>{meeting.university}</small>
-                    </td>
-                    <td data-label="Проект">{meeting.project}</td>
-                    <td data-label="Кураторы">
-                      {!meeting.curators.length && "—"}
-                      <ol className={styles.curators}>
-                        {meeting.curators.map(({ account_id, full_name }) => (
-                          <li key={account_id}>{full_name}</li>
-                        ))}
-                      </ol>
-                    </td>
-                    <td data-label="Статус">
-                      <span
-                        className={`${styles.status} ${styles[meeting.status]}`}
-                      >
-                        {statusLabels[meeting.status]}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                {loading ? (
+                  <LoadingRow columns={7} />
+                ) : (
+                  filteredMeetings.map((meeting) => {
+                    const projectId =
+                      meeting.project_team_id &&
+                      projectIds.get(meeting.project_team_id);
+                    return (
+                      <tr key={meeting.id}>
+                        <th scope="row">
+                          <MeetingButton
+                            className={styles.cellLink}
+                            id={meeting.id}
+                          >
+                            {meeting.title}
+                          </MeetingButton>
+                        </th>
+                        <td data-label="Дата">
+                          <time dateTime={meeting.date}>
+                            {formatShortDate(meeting.date)}
+                          </time>
+                        </td>
+                        <td data-label="Время начала">
+                          <MeetingButton
+                            id={meeting.id}
+                            className={styles.cellLink}
+                          >
+                            <time dateTime={meeting.starts_at}>
+                              {meeting.start}
+                            </time>
+                          </MeetingButton>
+                        </td>
+                        <td data-label="Команда">
+                          <Link
+                            className={styles.teamLink}
+                            to={
+                              `/teams/${meeting.teamSlug}` +
+                              (meeting.project_team_id
+                                ? "?assignment=" + meeting.project_team_id
+                                : "")
+                            }
+                          >
+                            {meeting.team}
+                            <small>
+                              {universities.get(meeting.teamSlug) ?? "—"}
+                            </small>
+                          </Link>
+                        </td>
+                        <td data-label="Проект">
+                          {projectId ? (
+                            <Link
+                              className={styles.cellLink}
+                              to={`/projects/${projectId}`}
+                            >
+                              {meeting.project}
+                            </Link>
+                          ) : (
+                            meeting.project
+                          )}
+                        </td>
+                        <td data-label="Кураторы">
+                          {!meeting.curators.length && "—"}
+                          <ol className={styles.curators}>
+                            {meeting.curators.map(
+                              ({ account_id, full_name }) => (
+                                <li key={account_id}>
+                                  <Link
+                                    className={styles.cellLink}
+                                    to={`/statistics/${account_id}`}
+                                  >
+                                    {full_name}
+                                  </Link>
+                                </li>
+                              ),
+                            )}
+                          </ol>
+                        </td>
+                        <td data-label="Статус">
+                          <MeetingButton
+                            id={meeting.id}
+                            className={styles.cellLink}
+                          >
+                            <span
+                              className={`${styles.status} ${styles[meeting.status]}`}
+                            >
+                              {statusLabels[meeting.status]}
+                            </span>
+                          </MeetingButton>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
-            {weekMeetings.length === 0 && (
-              <p className={styles.empty}>На этой неделе встреч нет.</p>
+            {!loading && filteredMeetings.length === 0 && (
+              <p className={styles.empty}>За этот период встреч нет.</p>
             )}
           </div>
         ) : (
@@ -366,41 +393,45 @@ export function MeetingsPage() {
                   </div>
                 ))}
               </div>
-              {monthCells.map((date) => {
-                const key = dateKey(date);
-                const items = visibleMeetings(key);
-                const isOutside = date.getMonth() !== focusDate.getMonth();
-                return (
-                  <div
-                    className={`${styles.dayCell} ${isOutside ? styles.outsideMonth : ""}`}
-                    role="gridcell"
-                    key={key}
-                  >
-                    <time dateTime={key}>
-                      <span>{date.getDate()}</span>
-                      <strong>{formatShortDate(key)}</strong>
-                    </time>
-                    {items.map((meeting) => (
-                      <Link
-                        className={`${styles.calendarEvent} ${styles[meeting.status]}`}
-                        aria-label={`${meeting.start} · ${meeting.title} · ${meeting.team} · ${statusLabels[meeting.status]}`}
-                        to={`/meetings/${meeting.id}`}
-                        state={{ mode }}
-                        key={meeting.id}
-                      >
-                        <time>{meeting.start}</time>{" "}
-                        <span>
-                          {meeting.team} · {meeting.title} ·{" "}
-                          {statusLabels[meeting.status]}
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                );
-              })}
-              {!monthCells.some(
-                (date) => visibleMeetings(dateKey(date)).length,
-              ) && (
+              {loading ? (
+                <Spinner />
+              ) : (
+                monthCells.map((date) => {
+                  const key = dateKey(date);
+                  const items = filteredMeetings.filter(
+                    (meeting) => meeting.date === key,
+                  );
+                  const isOutside = date.getMonth() !== focusDate.getMonth();
+                  return (
+                    <div
+                      className={`${styles.dayCell} ${isOutside ? styles.outsideMonth : ""}`}
+                      role="gridcell"
+                      key={key}
+                    >
+                      <time dateTime={key}>
+                        <span>{date.getDate()}</span>
+                        <strong>{formatShortDate(key)}</strong>
+                      </time>
+                      {items.map((meeting) => (
+                        <MeetingButton
+                          className={`${styles.calendarEvent} ${styles[meeting.status]}`}
+                          aria-label={`${meeting.start} · ${meeting.title} · ${meeting.team} · ${statusLabels[meeting.status]}`}
+                          id={meeting.id}
+
+                          key={meeting.id}
+                        >
+                          <time>{meeting.start}</time>{" "}
+                          <span>
+                            {meeting.team} · {meeting.title} ·{" "}
+                            {statusLabels[meeting.status]}
+                          </span>
+                        </MeetingButton>
+                      ))}
+                    </div>
+                  );
+                })
+              )}
+              {!loading && filteredMeetings.length === 0 && (
                 <p className={styles.emptyMonth}>За этот период встреч нет.</p>
               )}
             </div>
@@ -410,7 +441,10 @@ export function MeetingsPage() {
           <MeetingDialog
             onClose={() => setIsCreateOpen(false)}
             onSave={(date) => {
-              setFocusDate(new Date(date + "T12:00:00"));
+              const createdDay = new Date(date + "T12:00:00");
+              setFocusDate(createdDay);
+              if (date < dateKey(period.from) || date > dateKey(period.to))
+                setSelectedPeriod(weekOf(createdDay));
               setMode("list");
               setTeam("");
               setCurator("");

@@ -1,3 +1,4 @@
+import { MeetingButton } from "../meeting-card-page";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getRoster, type TeamDetail as Team } from "../../data/teams";
@@ -130,9 +131,9 @@ export function UpcomingMeeting({ team, assignment }: Props) {
             <br />
             {meeting.time}
           </time>
-          <Link className={styles.openMeeting} to={`/meetings/${meeting.id}`}>
+          <MeetingButton className={styles.openMeeting} id={meeting.id}>
             Открыть →
-          </Link>
+          </MeetingButton>
         </div>
       ) : (
         <p className={card.emptyTeams}>Нет запланированных встреч</p>
@@ -185,7 +186,7 @@ export function TeamRoster({ team, project }: Props) {
                       ? member.practices.map((practice) => (
                           <span key={practice}>{practice}</span>
                         ))
-                      : "первый раз"}
+                      : "—"}
                   </div>
                 </td>
                 {!project && (

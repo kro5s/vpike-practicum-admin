@@ -1,8 +1,9 @@
+import { LoadingRow } from "../../components/loading";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { useProjects } from "../../data/projects";
+import { useProjectRows } from "../../data/projects";
 import type { Project } from "../../data/projects";
 import addIcon from "../../assets/icons/icon-01.svg";
 import { useDocumentTitle } from "../../hooks/use-document-title";
@@ -13,7 +14,9 @@ import styles from "./projects-page.module.css";
 
 export function ProjectsPage() {
   useDocumentTitle("Проекты");
-  const projectList = useProjects();
+  const data = useProjectRows();
+  const loading = !data;
+  const projectList = data ?? [];
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [curator, setCurator] = useState("");
@@ -127,14 +130,16 @@ export function ProjectsPage() {
             />
             Только мои
           </label>
-          <span>
-            {visibleProjects.length}{" "}
-            {visibleProjects.length === 1
-              ? "проект"
-              : visibleProjects.length >= 2 && visibleProjects.length <= 4
-                ? "проекта"
-                : "проектов"}
-          </span>
+          {!loading && (
+            <span>
+              {visibleProjects.length}{" "}
+              {visibleProjects.length === 1
+                ? "проект"
+                : visibleProjects.length >= 2 && visibleProjects.length <= 4
+                  ? "проекта"
+                  : "проектов"}
+            </span>
+          )}
         </div>
         <div
           className={styles.tableScroll}
@@ -153,52 +158,58 @@ export function ProjectsPage() {
               </tr>
             </thead>
             <tbody>
-              {visibleProjects.map((project) => (
-                <tr key={project.slug}>
-                  <td>
-                    <Link to={`/projects/${project.slug}`}>{project.name}</Link>
-                  </td>
-                  <td data-label="Кураторы">
-                    {project.curators.length ? (
-                      <ol>
-                        {project.curatorAccounts.map(({ id, full_name }) => (
-                          <li key={id}>{full_name}</li>
-                        ))}
-                      </ol>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td data-label="Команды сейчас">
-                    {project.currentTeams.length ? (
-                      <ol>
-                        {project.currentTeams.map((team) => (
-                          <li key={team}>{team}</li>
-                        ))}
-                      </ol>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td data-label="Всего команд" className={styles.teamsCount}>
-                    {project.teamsCount}
-                  </td>
-                  <td data-label="Статус">
-                    <span
-                      className={`${styles.status} ${project.active ? styles.active : styles.completed}`}
-                    >
-                      {project.status === "continuing"
-                        ? "Продолжающийся"
-                        : project.active
-                          ? "Активный"
-                          : "Завершён"}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {loading ? (
+                <LoadingRow columns={5} />
+              ) : (
+                visibleProjects.map((project) => (
+                  <tr key={project.slug}>
+                    <td>
+                      <Link to={`/projects/${project.slug}`}>
+                        {project.name}
+                      </Link>
+                    </td>
+                    <td data-label="Кураторы">
+                      {project.curators.length ? (
+                        <ol>
+                          {project.curatorAccounts.map(({ id, full_name }) => (
+                            <li key={id}>{full_name}</li>
+                          ))}
+                        </ol>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td data-label="Команды сейчас">
+                      {project.currentTeams.length ? (
+                        <ol>
+                          {project.currentTeams.map((team) => (
+                            <li key={team}>{team}</li>
+                          ))}
+                        </ol>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td data-label="Всего команд" className={styles.teamsCount}>
+                      {project.teamsCount}
+                    </td>
+                    <td data-label="Статус">
+                      <span
+                        className={`${styles.status} ${project.active ? styles.active : styles.completed}`}
+                      >
+                        {project.status === "continuing"
+                          ? "Продолжающийся"
+                          : project.active
+                            ? "Активный"
+                            : "Завершён"}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
-          {!visibleProjects.length && (
+          {!loading && !visibleProjects.length && (
             <p className={styles.empty}>Проекты не найдены.</p>
           )}
         </div>

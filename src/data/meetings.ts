@@ -1,4 +1,4 @@
-import { api, useList, useResource, useSave } from "./api";
+import { useRows, api, useResource, useSave } from "./api";
 import { practicumTime } from "./date";
 
 export const statusLabels = {
@@ -92,8 +92,6 @@ export function meetingView(row: MeetingRead, team: string) {
     endDate: end ? end.date : start.date,
     students,
     curators,
-    university:
-      [...new Set(students.map((s) => s.university_name))].join(", ") || "—",
     marks: Object.fromEntries(
       row.attendance.map((a) => [participantKey(a), a.present]),
     ),
@@ -102,13 +100,12 @@ export function meetingView(row: MeetingRead, team: string) {
 
 export type Meeting = ReturnType<typeof meetingView>;
 
-export function useMeetings(filters: Record<string, string> = {}) {
-  const rows = useList<MeetingRead & { team_name: string }>(
+export function useMeetingRows(filters: Record<string, string> = {}) {
+  const rows = useRows<MeetingRead & { team_name: string }>(
     "/meetings?" + new URLSearchParams(filters),
   );
-  return rows.map((r) => meetingView(r, r.team_name));
+  return rows?.map((r) => meetingView(r, r.team_name));
 }
-
 export function useMeeting(id: number) {
   const row = useResource<MeetingRead>("/meetings/" + id);
   const team = useResource<{ name: string }>("/teams/" + row.team_id);

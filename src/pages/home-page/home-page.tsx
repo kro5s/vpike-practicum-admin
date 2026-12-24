@@ -1,18 +1,20 @@
+import { LoadingRow } from "../../components/loading";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
 import {
-  useProjects,
-  useAssignments,
+  useProjectRows,
+  type AssignmentRow,
   assignmentStatus,
   assignmentLabels,
 } from "../../data/projects";
-import { useList, useToday, type Account } from "../../data/api";
-import { practicumInstant } from "../../data/date";
+import { useRows, useRecordData, type Account } from "../../data/api";
+import { practicumInstant, practicumTime } from "../../data/date";
 import shared from "../projects-page/projects-page.module.css";
-import { useTeams } from "../../data/teams";
-import { useMeetings } from "../../data/meetings";
+import { useTeamRows } from "../../data/teams";
+import { MeetingButton } from "../meeting-card-page";
+import { useMeetingRows } from "../../data/meetings";
 import { AssignTeamDialog } from "./assign-team-dialog";
 import addIcon from "../../assets/icons/icon-01.svg";
 import searchIcon from "../../assets/icons/student-search.svg";
@@ -40,12 +42,29 @@ export function HomePage() {
   const [status, setStatus] = useState("");
   const [onlyMine, setOnlyMine] = useState(false);
   const [isAssigning, setIsAssigning] = useState(false);
-  const teams = useTeams();
-  const projects = useProjects();
-  const assignments = useAssignments();
-  const curated = new Set(useAssignments(curator).map((a) => a.id));
-  const today = useToday();
-  const meetings = useMeetings({ starts_from: practicumInstant(today) });
+  const teamRows = useTeamRows();
+  const teams = teamRows ?? [];
+  const projectRows = useProjectRows();
+  const projects = projectRows ?? [];
+  const assignmentRows = useRows<AssignmentRow>("/project-teams");
+  const assignments = assignmentRows ?? [];
+  const curatedRows = useRows<AssignmentRow>(
+    "/project-teams" + (curator ? "?curator_id=" + curator : ""),
+  );
+  const curated = new Set(curatedRows?.map((a) => a.id));
+  const day = useRecordData<string>("/lookups/today");
+  const today = day ?? practicumTime(new Date().toISOString()).date;
+  const meetingRows = useMeetingRows({ starts_from: practicumInstant(today) });
+  const meetings = meetingRows ?? [];
+  const accountRows = useRows<Account>("/accounts?system_role=curator");
+  const loading =
+    !day ||
+    !teamRows ||
+    !projectRows ||
+    !meetingRows ||
+    !assignmentRows ||
+    !curatedRows ||
+    !accountRows;
   const rows = assignments.flatMap((a) => {
     const team = teams.find((t) => Number(t.slug) === a.team_id);
     const project = projects.find((p) => Number(p.slug) === a.project_id);
@@ -72,6 +91,7 @@ export function HomePage() {
         term,
         curators: project.curatorAccounts,
         continuing: project.status === "continuing",
+        meetingId: next?.id,
         nextMeeting: next
           ? [
               new Date(next.date + "T12:00").toLocaleDateString("ru", {
@@ -86,8 +106,8 @@ export function HomePage() {
     ];
   });
   const periods = [...new Set(rows.map((row) => row.term.period))];
-  const curators = [...useList<Account>("/accounts?system_role=curator")].sort(
-    (a, b) => a.full_name.localeCompare(b.full_name, "ru"),
+  const curators = [...(accountRows ?? [])].sort((a, b) =>
+    a.full_name.localeCompare(b.full_name, "ru"),
   );
   const filteredRows = rows.filter(
     ({ team, project, term, curators: assigned }) => {
@@ -134,6 +154,7 @@ export function HomePage() {
           <button
             className={styles.primaryButton}
             type="button"
+            disabled={loading}
             onClick={() => setIsAssigning(true)}
           >
             <img src={addIcon} alt="" /> Добавить команду в проект
@@ -224,9 +245,11 @@ export function HomePage() {
             />
             Только мои
           </label>
-          <span>
-            {uniqueTeams} {teamCount(uniqueTeams)}
-          </span>
+          {!loading && (
+            <span>
+              {uniqueTeams} {teamCount(uniqueTeams)}
+            </span>
+          )}
         </div>
 
         <div
@@ -250,83 +273,88 @@ export function HomePage() {
               </tr>
             </thead>
             <tbody>
-              {filteredRows.map(
-                ({
-                  team,
-                  project,
-                  term,
-                  curators: assigned,
-                  nextMeeting,
-                  continuing,
-                }) => (
-                  <tr key={term.id}>
-                    <th scope="row">
-                      <Link
-                        className={styles.teamLink}
-                        to={`/teams/${team.slug}?${new URLSearchParams({ project: project.slug, period: term.period, assignment: String(term.id) })}`}
-                      >
-                        {team.name}
-                      </Link>
-                      <small>
-                        {team.university} · <br />
-                        {term.period}
-                      </small>
-                    </th>
-                    <td data-label="Проект">
-                      <Link
-                        className={styles.projectLink}
-                        to={`/projects/${project.slug}`}
-                      >
-                        {project.name}
-                      </Link>
-                      {continuing && (
-                        <small className={styles.projectStatus}>
-                          Продолжающийся
-                        </small>
-                      )}
-                    </td>
-                    <td data-label="Кураторы проекта">
-                      {assigned.length ? (
-                        <ol>
-                          {assigned.map(({ id, full_name }) => (
-                            <li key={id}>{full_name}</li>
-                          ))}
-                        </ol>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td data-label="Состав за период">{term.members}</td>
-                    <td data-label="Ближайшая встреча">
-                      {nextMeeting ? (
-                        <>
-                          {nextMeeting[0]}
-                          <br />
-                          {nextMeeting[1]}
-                        </>
-                      ) : term.active ? (
-                        <span
-                          className={`${styles.status} ${styles.unassigned}`}
+              {loading ? (
+                <LoadingRow columns={6} />
+              ) : (
+                filteredRows.map(
+                  ({
+                    team,
+                    project,
+                    term,
+                    curators: assigned,
+                    nextMeeting,
+                    meetingId,
+                    continuing,
+                  }) => (
+                    <tr key={term.id}>
+                      <th scope="row">
+                        <Link
+                          className={styles.teamLink}
+                          to={`/teams/${team.slug}?${new URLSearchParams({ project: project.slug, period: term.period, assignment: String(term.id) })}`}
                         >
-                          не назначена
+                          {team.name}
+                        </Link>
+                        <small>
+                          {team.university} · <br />
+                          {term.period}
+                        </small>
+                      </th>
+                      <td data-label="Проект">
+                        <Link
+                          className={styles.projectLink}
+                          to={`/projects/${project.slug}`}
+                        >
+                          {project.name}
+                        </Link>
+                        {continuing && (
+                          <small className={styles.projectStatus}>
+                            Продолжающийся
+                          </small>
+                        )}
+                      </td>
+                      <td data-label="Кураторы проекта">
+                        {assigned.length ? (
+                          <ol>
+                            {assigned.map(({ id, full_name }) => (
+                              <li key={id}>{full_name}</li>
+                            ))}
+                          </ol>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td data-label="Состав за период">{term.members}</td>
+                      <td data-label="Ближайшая встреча">
+                        {nextMeeting && meetingId ? (
+                          <MeetingButton id={meetingId} className={styles.next}>
+                            {nextMeeting[0]}
+                            <br />
+                            {nextMeeting[1]}
+                          </MeetingButton>
+                        ) : term.active ? (
+                          <span
+                            className={`${styles.status} ${styles.unassigned}`}
+                          >
+                            не назначена
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td data-label="Статус">
+                        <span
+                          className={`${styles.status} ${term.active ? styles.active : styles.inactive}`}
+                        >
+                          {assignmentLabels[term.status]}
                         </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td data-label="Статус">
-                      <span
-                        className={`${styles.status} ${term.active ? styles.active : styles.inactive}`}
-                      >
-                        {assignmentLabels[term.status]}
-                      </span>
-                    </td>
-                  </tr>
-                ),
+                      </td>
+                    </tr>
+                  ),
+                )
               )}
             </tbody>
           </table>
-          {filteredRows.length === 0 && (
+          {!loading && filteredRows.length === 0 && (
             <p className={styles.empty}>По выбранным фильтрам команд нет.</p>
           )}
         </div>

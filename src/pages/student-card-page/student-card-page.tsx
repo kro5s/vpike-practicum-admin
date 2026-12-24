@@ -1,3 +1,4 @@
+import { LoadingRow } from "../../components/loading";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
@@ -10,7 +11,7 @@ import {
 } from "../../data/students";
 import {
   useOverview,
-  useList,
+  useRows,
   type University,
   type Page,
 } from "../../data/api";
@@ -28,7 +29,7 @@ export function StudentCardPage() {
     university: University;
     memberships: Page<Membership>;
   }>(path + "/overview", { memberships: "offset" });
-  const entries = useList<{
+  const entries = useRows<{
     period_name: string | null;
     team_name: string;
     role: string;
@@ -105,14 +106,18 @@ export function StudentCardPage() {
                 </tr>
               </thead>
               <tbody>
-                {entries.map((entry, index) => (
-                  <tr key={index}>
-                    <td>{entry.period_name ?? entry.starts_on}</td>
-                    <td>{entry.team_name}</td>
-                    <td>{studentRole(entry.role)}</td>
-                  </tr>
-                ))}
-                {!entries.length && (
+                {!entries ? (
+                  <LoadingRow columns={3} />
+                ) : (
+                  entries.map((entry, index) => (
+                    <tr key={index}>
+                      <td>{entry.period_name ?? entry.starts_on}</td>
+                      <td data-label="Команда">{entry.team_name}</td>
+                      <td data-label="Роль">{studentRole(entry.role)}</td>
+                    </tr>
+                  ))
+                )}
+                {entries && !entries.length && (
                   <tr>
                     <td colSpan={3}>Нет данных об участии</td>
                   </tr>

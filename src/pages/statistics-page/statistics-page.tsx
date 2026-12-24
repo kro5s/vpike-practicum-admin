@@ -1,3 +1,4 @@
+import { LoadingRow, Spinner } from "../../components/loading";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
@@ -23,9 +24,11 @@ function plural(count: number, one: string, few: string, many: string) {
 
 function CuratorTable({
   reports,
+  loading,
   search,
 }: {
   reports: CuratorReport[];
+  loading: boolean;
   search: string;
 }) {
   return (
@@ -36,29 +39,39 @@ function CuratorTable({
             <th scope="col">Куратор</th>
             <th scope="col">Проекты</th>
             <th scope="col">Команды</th>
+            <th scope="col">Студенты</th>
+            <th scope="col">Посещено встреч</th>
           </tr>
         </thead>
         <tbody>
-          {reports.map((report) => {
-            const { teams } = totals(report);
-            return (
-              <tr key={report.id}>
-                <th scope="row">
-                  <Link to={{ pathname: `/statistics/${report.id}`, search }}>
-                    {report.name}
-                  </Link>
-                </th>
-                <td>
-                  <ol>
-                    {report.projects.map((project) => (
-                      <li key={project.id}>{project.name}</li>
-                    ))}
-                  </ol>
-                </td>
-                <td data-label="Команды">{teams}</td>
-              </tr>
-            );
-          })}
+          {loading ? (
+            <LoadingRow columns={5} />
+          ) : (
+            reports.map((report) => {
+              const { teams, students, attended, meetings } = totals(report);
+              return (
+                <tr key={report.id}>
+                  <th scope="row">
+                    <Link to={{ pathname: `/statistics/${report.id}`, search }}>
+                      {report.name}
+                    </Link>
+                  </th>
+                  <td>
+                    <ol>
+                      {report.projects.map((project) => (
+                        <li key={project.id}>{project.name}</li>
+                      ))}
+                    </ol>
+                  </td>
+                  <td data-label="Команды">{teams}</td>
+                  <td data-label="Студенты">{students}</td>
+                  <td data-label="Посещено встреч">
+                    {attended}/{meetings}
+                  </td>
+                </tr>
+              );
+            })
+          )}
         </tbody>
       </table>
     </div>
@@ -67,10 +80,12 @@ function CuratorTable({
 
 function CuratorDetails({ report }: { report: CuratorReport }) {
   const { projects } = report;
-  const { teams } = totals(report);
+  const { teams, students, attended, meetings } = totals(report);
   const metrics = [
     [projects.length, plural(projects.length, "проект", "проекта", "проектов")],
     [teams, plural(teams, "команда", "команды", "команд")],
+    [students, plural(students, "студент", "студента", "студентов")],
+    [`${attended}/${meetings}`, "посещено встреч"],
   ];
   return (
     <div className={styles.details}>
@@ -95,11 +110,20 @@ function CuratorDetails({ report }: { report: CuratorReport }) {
                     <h4>
                       {team.name} · <span>{team.university}</span>
                     </h4>
+                    Встречи {team.attended}/{team.meetings}
                   </div>
                   <span
-                    className={team.active ? styles.active : styles.inactive}
+                    className={
+                      team.state === "active" ? styles.active : styles.inactive
+                    }
                   >
-                    {team.active ? "Активна" : "Неактивна"}
+                    {team.state === "active"
+                      ? "Активна"
+                      : team.state === "paused"
+                        ? "Приостановлена"
+                        : team.state === "scheduled"
+                          ? "Запланирована"
+                          : "Завершила работу"}
                   </span>
                 </div>
               ))}
@@ -115,7 +139,7 @@ export function StatisticsPage() {
   const { curatorId } = useParams();
   const [params, setParams] = useSearchParams();
   const period = params.get("period") ?? "";
-  const { stats, periods, reports, curators } = useStatistics(period);
+  const { periods, reports, curators, loading } = useStatistics(period);
   const report = reports.find((item) => item.id === curatorId);
   const title = curators.find((c) => String(c.id) === curatorId)?.full_name;
   useDocumentTitle(title ?? "Статистика");
@@ -138,7 +162,9 @@ export function StatisticsPage() {
       <AppSidebar />
       <AppTopbar />
       <main className={styles.main}>
-        {title ? (
+        {curatorId && loading ? (
+          <Spinner />
+        ) : title ? (
           <>
             <div className={styles.heading}>
               <div>
@@ -155,37 +181,21 @@ export function StatisticsPage() {
           </>
         ) : (
           <>
-            <h1>Статистика</h1>
-            <ul className={styles.metrics}>
-              {[
-                [stats.projects_total, "Проекты"],
-                [stats.teams_total, "Команды"],
-                [stats.students_total, "Студенты"],
-                [stats.meetings_upcoming, "Предстоящие встречи"],
-              ].map(([n, label]) => (
-                <li key={label}>
-                  <strong>{n}</strong>
-                  {label}
-                </li>
-              ))}
-            </ul>
-            <details>
-              <summary>Студенты по вузам ({stats.universities_total})</summary>
-              {stats.students_by_university.map((u) => (
-                <p key={u.university_id}>
-                  {u.university_name} — {u.students_total}
-                </p>
-              ))}
-            </details>
-            <h2>Статистика по кураторам проектов</h2>
+            <h1>Статистика по кураторам</h1>
             <div className={styles.toolbar}>
               {periodPicker}
-              <span>
-                {reports.length}{" "}
-                {plural(reports.length, "куратор", "куратора", "кураторов")}
-              </span>
+              {!loading && (
+                <span>
+                  {reports.length}{" "}
+                  {plural(reports.length, "куратор", "куратора", "кураторов")}
+                </span>
+              )}
             </div>
-            <CuratorTable reports={reports} search={params.toString()} />
+            <CuratorTable
+              loading={loading}
+              reports={reports}
+              search={params.toString()}
+            />
           </>
         )}
       </main>

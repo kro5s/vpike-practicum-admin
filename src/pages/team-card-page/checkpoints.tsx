@@ -1,3 +1,4 @@
+import { ArtifactLinks } from "./artifact-links";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, useList, useSave, type Account } from "../../data/api";
@@ -363,21 +364,7 @@ export function Checkpoints({
       <div className={styles.artifacts}>
         <section className={card.panel}>
           <h2>Артефакты</h2>
-          <dl>
-            {work.artifacts.map(({ id, name, url }) => (
-              <div key={id}>
-                <dt>{name}</dt>
-                <dd>
-                  <a href={url} target="_blank" rel="noreferrer">
-                    {url}
-                  </a>
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {!work.artifacts.length && (
-            <p className={card.emptyTeams}>Ссылок пока нет.</p>
-          )}
+          <ArtifactLinks artifacts={work.artifacts} />
         </section>
         <form
           ref={form}

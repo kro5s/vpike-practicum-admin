@@ -1,0 +1,79 @@
+.spinner,
+.compact {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 144px;
+  grid-column: 1/-1;
+}
+.compact {
+  min-height: 44px;
+}
+.spinner::before,
+.compact::before {
+  content: "";
+  box-sizing: border-box;
+  width: 28px;
+  aspect-ratio: 1;
+  border: 3px solid #dceafb;
+  border-top-color: #004a99;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.compact::before {
+  width: 20px;
+  border-width: 2px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner::before,
+  .compact::before {
+    animation: none;
+    border-right-color: #004a99;
+  }
+}
+.page {
+  margin: 86px 32px 0 212px;
+  background: white;
+  border-radius: 20px;
+}
+@media (max-width: 760px) {
+  .page {
+    margin: 82px 16px 0 84px;
+  }
+}
+.dialog,
+.drawer {
+  border: 0;
+  padding: 24px;
+  background: white;
+  width: min(600px, calc(100% - 32px));
+  border-radius: 20px;
+}
+.drawer {
+  inset: 0 0 0 auto;
+  height: 100dvh;
+  max-height: none;
+  width: min(740px, 100%);
+  max-width: none;
+  margin: 0;
+  border-radius: 0;
+}
+.dialog::backdrop,
+.drawer::backdrop {
+  background: rgb(0 0 0/25%);
+}
+.dialog button,
+.drawer button {
+  display: block;
+  margin-left: auto;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  color: #646265;
+  cursor: pointer;
+}

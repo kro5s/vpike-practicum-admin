@@ -1,5 +1,7 @@
 import {
   useList,
+  useRows,
+  useRecordData,
   useMe,
   useOverview,
   type Account,
@@ -75,6 +77,11 @@ export function projectView(row: ProjectRow, userId: number) {
   };
 }
 export type Project = ReturnType<typeof projectView>;
+export function useProjectRows() {
+  const me = useRecordData<Account>("/auth/me");
+  const projects = useRows<ProjectRow>("/pages/projects");
+  return me ? projects?.map((p) => projectView(p, me.id)) : undefined;
+}
 export function useProjects() {
   const me = useMe();
   return useList<ProjectRow>("/pages/projects").map((p) =>

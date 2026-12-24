@@ -1,4 +1,10 @@
-import { useList, useOverview, type Page, type University } from "./api";
+import {
+  useRows,
+  useList,
+  useOverview,
+  type Page,
+  type University,
+} from "./api";
 import type { Assignment } from "./projects";
 import { studentRole, type StudentRead } from "./students";
 import type { MeetingRead } from "./meetings";
@@ -21,12 +27,16 @@ export type TeamRow = TeamRead & {
   status: string;
 };
 export function teamView(t: TeamRow) {
+  const university =
+    t.universities.find((u) => u.id === t.university_id) ??
+    (t.university_id == null && t.universities.length === 1
+      ? t.universities[0]
+      : undefined);
   return {
     slug: String(t.id),
     name: t.name,
     universityId: t.university_id,
-    university: t.universities.map((u) => u.name).join(", ") || "—",
-    universities: t.universities.map((u) => u.name),
+    university: university?.name || "—",
     members: t.members_count,
     project: t.active_projects.map((p) => p.project_title).join(", ") || "—",
     projectIds: t.active_projects.map((p) => p.project_id),
@@ -34,6 +44,11 @@ export function teamView(t: TeamRow) {
   };
 }
 export type Team = ReturnType<typeof teamView>;
+export function useTeamRows(mine = false) {
+  return useRows<TeamRow>(
+    "/pages/teams" + (mine ? "?mine_only=true" : ""),
+  )?.map(teamView);
+}
 export function useTeams(mine = false) {
   return useList<TeamRow>("/pages/teams" + (mine ? "?mine_only=true" : "")).map(
     teamView,

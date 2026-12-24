@@ -18,7 +18,12 @@ export type Membership = {
 export type StudentRow = StudentRead & {
   university: University;
   current_memberships: Membership[];
-  periods: { period_name: string; team_id: number; team_name: string }[];
+  periods: {
+    project_team_id: number;
+    period_name: string;
+    team_id: number;
+    team_name: string;
+  }[];
 };
 export function studentView(row: StudentRow) {
   const memberships = row.current_memberships;

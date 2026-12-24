@@ -2,6 +2,7 @@
   margin-left: 180px;
   padding: 86px 32px 48px;
   container: statistics / inline-size;
+  overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 22px;
 }
@@ -46,6 +47,7 @@
   color: #fff;
   font-weight: 500;
   line-height: 18px;
+  max-width: 100%;
   min-width: 128px;
   cursor: pointer;
 }
@@ -83,16 +85,17 @@
 }
 
 .table th:first-child {
-  width: 184px;
+  width: 16%;
 }
 .table :is(th, td):nth-child(n + 3) {
-  width: 100px;
+  padding-inline: 4px;
+  width: 8.5%;
   text-align: center;
 }
 
 .table :is(th, td):last-child {
-  width: 184px;
-  padding-right: 24px;
+  width: 15%;
+  padding-right: 16px;
 }
 
 .table tbody :is(th, td),
@@ -117,6 +120,7 @@
 .details {
   display: grid;
   gap: 24px;
+  grid-template-columns: minmax(0, 1fr);
   max-inline-size: 1000px;
 }
 

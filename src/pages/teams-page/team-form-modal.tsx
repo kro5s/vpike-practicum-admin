@@ -1,3 +1,4 @@
+import { FormBoundary } from "../../components/loading";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useStudents, studentRole } from "../../data/students";
@@ -27,6 +28,13 @@ type Membership = {
   role: string;
 };
 export function TeamFormModal(props: Props) {
+  return (
+    <FormBoundary onClose={props.onClose}>
+      <LoadedForm {...props} />
+    </FormBoundary>
+  );
+}
+function LoadedForm(props: Props) {
   return props.team ? (
     <ExistingTeamForm {...props} team={props.team} />
   ) : (

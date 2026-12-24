@@ -1,3 +1,4 @@
+import { PageLoader, Spinner } from "../components/loading";
 import { Component, Suspense, type ReactNode } from "react";
 import { QueryErrorResetBoundary } from "@tanstack/react-query";
 import { useAuth } from "../components/auth-provider";
@@ -26,14 +27,24 @@ class ErrorPanel extends Component<{ children: ReactNode; reset: () => void }> {
     );
   }
 }
-export function QueryBoundary({ children }: { children: ReactNode }) {
+export function QueryBoundary({
+  children,
+  fallback,
+}: {
+  children: ReactNode;
+  fallback?: ReactNode;
+}) {
   const { isAuthenticated } = useAuth();
   const location = useLocation();
   return (
     <QueryErrorResetBoundary>
       {({ reset }) => (
         <ErrorPanel key={location.pathname + isAuthenticated} reset={reset}>
-          <Suspense fallback={<p role="status">Загрузка…</p>}>
+          <Suspense
+            fallback={
+              fallback ?? (isAuthenticated ? <PageLoader /> : <Spinner />)
+            }
+          >
             {children}
           </Suspense>
         </ErrorPanel>

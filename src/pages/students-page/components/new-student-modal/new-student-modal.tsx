@@ -1,3 +1,4 @@
+import { FormBoundary } from "../../../../components/loading";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -18,7 +19,14 @@ type Props = {
   onSave: () => void;
 };
 
-export function StudentFormModal({ student, onClose, onSave }: Props) {
+export function StudentFormModal(props: Props) {
+  return (
+    <FormBoundary onClose={props.onClose}>
+      <LoadedForm {...props} />
+    </FormBoundary>
+  );
+}
+function LoadedForm({ student, onClose, onSave }: Props) {
   const navigate = useNavigate();
   const universities = useUniversities();
   const [last, first = "", ...middle] = (student?.name ?? "").split(" ");
@@ -159,13 +167,24 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
             defaultValue={student?.group === "—" ? "" : student?.group}
           />
         </label>
-        <button type="button" onClick={() => setAdding(!adding)}>
+        <button
+          className={styles.toggle}
+          aria-expanded={adding}
+          type="button"
+          onClick={() => setAdding(!adding)}
+        >
           {adding ? "Отмена" : "+ Добавить вуз"}
         </button>
         {adding && (
-          <label>
-            Новый вуз
-            <input name="newUniversity" maxLength={300} />
+          <div className={styles.newUniversity}>
+            <label>
+              Новый вуз
+              <input
+                name="newUniversity"
+                placeholder="Название вуза"
+                maxLength={300}
+              />
+            </label>
             <button
               type="button"
               disabled={createUniversity.isPending}
@@ -178,7 +197,7 @@ export function StudentFormModal({ student, onClose, onSave }: Props) {
             >
               Добавить
             </button>
-          </label>
+          </div>
         )}
       </div>
       {possibleMatches.length > 0 && (

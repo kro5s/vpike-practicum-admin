@@ -16,7 +16,7 @@ type Props = {
 
   onTermChange: (value: string) => void;
   onReset: () => void;
-  count: number;
+  count?: number;
 };
 
 function FilterSelect({
@@ -88,14 +88,16 @@ export function StudentsFilters(props: Props) {
       <button className={styles.reset} onClick={props.onReset}>
         Сбросить
       </button>
-      <span className={filters.count} aria-live="polite">
-        {props.count}{" "}
-        {props.count === 1
-          ? "студент"
-          : props.count > 1 && props.count < 5
-            ? "студента"
-            : "студентов"}
-      </span>
+      {props.count != null && (
+        <span className={filters.count} aria-live="polite">
+          {props.count}{" "}
+          {props.count === 1
+            ? "студент"
+            : props.count > 1 && props.count < 5
+              ? "студента"
+              : "студентов"}
+        </span>
+      )}
     </div>
   );
 }

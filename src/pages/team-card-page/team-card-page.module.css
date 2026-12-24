@@ -54,7 +54,6 @@
   text-align: left;
   border-spacing: 0;
   table-layout: fixed;
-  min-width: 860px;
 }
 .table th,
 .table td {
@@ -72,18 +71,18 @@
 }
 .roster th:nth-child(1),
 .compactRoster th:nth-child(1) {
-  width: 308px;
+  width: 29%;
 }
 .roster th:nth-child(2),
 .compactRoster th:nth-child(2) {
-  width: 114px;
+  width: 11%;
 }
 .roster th:nth-child(3),
 .compactRoster th:nth-child(3) {
-  width: 184px;
+  width: 18%;
 }
 .roster th:nth-child(5) {
-  width: 126px;
+  width: 14%;
 }
 .practiceList {
   display: flex;
@@ -175,20 +174,18 @@ div.projectHeading {
 .meetings > div:first-child {
   padding-block: 12px;
 }
-.meetings table {
-  min-width: 716px;
-}
+
 .meetings th:nth-child(1) {
-  width: 80px;
+  width: 7%;
 }
 .meetings th:nth-child(2) {
-  width: 124px;
+  width: 14%;
 }
 .meetings th:nth-child(3) {
-  width: 84px;
+  width: 10%;
 }
 .meetings th:last-child {
-  width: 158px;
+  width: 18%;
 }
 .completed {
   background: #dbf6e7;
@@ -214,16 +211,16 @@ div.projectHeading {
   padding-block: 16px;
 }
 .tasks th:nth-child(1) {
-  width: 68px;
+  width: 7%;
 }
 .tasks th:nth-child(3) {
-  width: 284px;
+  width: 26%;
 }
 .tasks th:nth-child(4) {
-  width: 184px;
+  width: 18%;
 }
 .tasks th:nth-child(5) {
-  width: 110px;
+  width: 13%;
 }
 .tasks input {
   width: 20px;
@@ -233,19 +230,19 @@ div.projectHeading {
   accent-color: #004a99;
 }
 .grades th:nth-child(1) {
-  width: 308px;
+  width: 28%;
 }
 .grades th:nth-child(2) {
-  width: 184px;
+  width: 18%;
 }
 .grades th:nth-child(3) {
-  width: 114px;
+  width: 13%;
 }
 .totals th:nth-child(1) {
   width: 37.7%;
 }
 .totals th:nth-child(5) {
-  width: 144px;
+  width: 15%;
 }
 .grades input,
 .artifacts input {
@@ -316,4 +313,15 @@ div.projectHeading {
   .tabs {
     gap: 8px 16px;
   }
+}
+
+button.projectLink,
+.openMeeting {
+  cursor: pointer;
+  border: 0;
+  text-align: left;
+}
+button.projectLink {
+  background: none;
+  padding: 0;
 }

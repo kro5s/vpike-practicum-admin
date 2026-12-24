@@ -2,6 +2,7 @@ import { QueryBoundary } from "./QueryBoundary";
 import { useMe } from "../data/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  useLocation,
   createBrowserRouter,
   RouterProvider,
   Navigate,
@@ -18,7 +19,7 @@ import { ProjectsPage } from "../pages/projects-page";
 import { ProjectCardPage } from "../pages/project-card-page";
 import { HomePage } from "../pages/home-page";
 import { MeetingsPage } from "../pages/meetings-page";
-import { MeetingCardPage } from "../pages/meeting-card-page";
+import { MeetingProvider } from "../pages/meeting-card-page";
 import { ProfilePage } from "../pages/profile-page";
 import { SearchPage } from "../pages/search-page";
 import { StatisticsPage } from "../pages/statistics-page";
@@ -60,6 +61,7 @@ function EmployeeRegistration() {
   );
 }
 function AppRoutes() {
+  const location = useLocation();
   const { isAuthenticated } = useAuth();
   const protectedPage = (page: React.ReactNode) =>
     isAuthenticated ? page : <Navigate to="/login" replace />;
@@ -67,40 +69,45 @@ function AppRoutes() {
     isAuthenticated ? <Navigate to="/students" replace /> : page;
 
   return (
-    <Routes>
-      <Route path="/login" element={guestPage(<LoginPage />)} />
-      <Route
-        path="/register"
-        element={protectedPage(<EmployeeRegistration />)}
-      />
-      <Route path="/" element={protectedPage(<HomePage />)} />
-      <Route
-        path="/meetings/:meetingId"
-        element={protectedPage(<MeetingCardPage />)}
-      />
-      <Route path="/meetings" element={protectedPage(<MeetingsPage />)} />
-      <Route path="/profile" element={protectedPage(<ProfilePage />)} />
-      <Route path="/search" element={protectedPage(<SearchPage />)} />
-      <Route
-        path="/statistics/:curatorId?"
-        element={protectedPage(<StatisticsPage />)}
-      />
-      <Route
-        path="/students/:studentId"
-        element={protectedPage(<StudentCardPage />)}
-      />
-      <Route path="/students" element={protectedPage(<StudentsPage />)} />
-      <Route path="/teams/:teamId" element={protectedPage(<TeamCardPage />)} />
-      <Route path="/teams" element={protectedPage(<TeamsPage />)} />
-      <Route
-        path="/projects/:projectId"
-        element={protectedPage(<ProjectCardPage />)}
-      />
-      <Route path="/projects" element={protectedPage(<ProjectsPage />)} />
-      <Route
-        path="*"
-        element={<Navigate to={isAuthenticated ? "/" : "/login"} replace />}
-      />
-    </Routes>
+    <MeetingProvider key={location.pathname}>
+      <Routes>
+        <Route path="/login" element={guestPage(<LoginPage />)} />
+        <Route
+          path="/register"
+          element={protectedPage(<EmployeeRegistration />)}
+        />
+        <Route path="/" element={protectedPage(<HomePage />)} />
+        <Route
+          path="/meetings/:meetingId"
+          element={protectedPage(<MeetingsPage />)}
+        />
+        <Route path="/meetings" element={protectedPage(<MeetingsPage />)} />
+        <Route path="/profile" element={protectedPage(<ProfilePage />)} />
+        <Route path="/search" element={protectedPage(<SearchPage />)} />
+        <Route
+          path="/statistics/:curatorId?"
+          element={protectedPage(<StatisticsPage />)}
+        />
+        <Route
+          path="/students/:studentId"
+          element={protectedPage(<StudentCardPage />)}
+        />
+        <Route path="/students" element={protectedPage(<StudentsPage />)} />
+        <Route
+          path="/teams/:teamId"
+          element={protectedPage(<TeamCardPage />)}
+        />
+        <Route path="/teams" element={protectedPage(<TeamsPage />)} />
+        <Route
+          path="/projects/:projectId"
+          element={protectedPage(<ProjectCardPage />)}
+        />
+        <Route path="/projects" element={protectedPage(<ProjectsPage />)} />
+        <Route
+          path="*"
+          element={<Navigate to={isAuthenticated ? "/" : "/login"} replace />}
+        />
+      </Routes>
+    </MeetingProvider>
   );
 }

@@ -1,5 +1,5 @@
 :root {
-  font-family: Roboto, Arial, sans-serif;
+  font-family: "Roboto Variable", Roboto, Arial, sans-serif;
   color: #000;
   background: #f7f9fb;
   font-synthesis: none;
@@ -39,4 +39,17 @@ button {
 button:disabled {
   cursor: default;
   opacity: 0.65;
+}
+html:has(dialog:modal) {
+  overflow: hidden;
+}
+dialog:has(> form, > [data-dialog-body]) {
+  overflow: hidden;
+}
+dialog > form,
+dialog > [data-dialog-body] {
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }

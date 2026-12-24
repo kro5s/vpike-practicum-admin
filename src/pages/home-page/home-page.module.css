@@ -162,7 +162,6 @@
 }
 .table {
   width: 100%;
-  min-width: 1060px;
   table-layout: fixed;
   border-spacing: 0;
   border-collapse: separate;
@@ -207,19 +206,19 @@
   text-decoration: underline;
 }
 .table th:first-child {
-  width: 184px;
+  width: 16%;
 }
 .table th:nth-child(3) {
-  width: 236px;
+  width: 19%;
 }
 .table th:nth-child(4) {
-  width: 106px;
+  width: 10%;
 }
 .table th:nth-child(5) {
-  width: 179px;
+  width: 16%;
 }
 .table th:last-child {
-  width: 174px;
+  width: 16%;
 }
 .table tr > :last-child {
   padding-right: 24px;
@@ -278,6 +277,9 @@
   max-height: calc(100dvh - 32px);
   border: 0;
   border-radius: 20px;
+  padding: 0;
+}
+.assignBody {
   padding: 36px;
   font-size: 14px;
   line-height: 22px;
@@ -351,6 +353,7 @@
   text-decoration: none;
 }
 .addArtifact {
+  margin-top: 8px;
   display: grid;
   gap: 8px;
   grid-template-columns: 1fr 1.2fr auto;
@@ -368,7 +371,7 @@
   font-size: 12px;
   line-height: 20px;
 }
-.assign > .primaryButton {
+.assignBody > .primaryButton {
   margin-top: 36px;
   min-height: 48px;
   width: 100%;
@@ -401,7 +404,7 @@
   .toolbar .search {
     flex: 1 1 240px;
   }
-  .assign {
+  .assignBody {
     padding: 20px;
   }
   .addArtifact {
@@ -425,4 +428,16 @@
   .onlyMine {
     min-height: 44px;
   }
+}
+
+.next {
+  background: transparent;
+  color: #004a99;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+  border: 0;
+}
+.next:hover {
+  text-decoration: underline;
 }

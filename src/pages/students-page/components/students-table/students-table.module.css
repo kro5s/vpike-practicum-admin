@@ -11,7 +11,7 @@
   width: 15.3846%;
 }
 .students table th:nth-child(6) {
-  width: 216px;
+  width: 20%;
 }
 .terms {
   display: flex;
@@ -25,7 +25,8 @@
   box-shadow: inset 0 0 0 1px #646265;
   border-radius: 12px;
   color: #646265;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .current {
   box-shadow: inset 0 0 0 1px #c6f0c2;

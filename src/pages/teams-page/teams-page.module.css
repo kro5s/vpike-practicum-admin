@@ -5,8 +5,7 @@
   width: 113px;
 }
 .teams table {
-  --gutter: 36px;
-  min-width: 860px;
+  --gutter: 2%;
 }
 .teams table th:nth-child(1) {
   width: 28.43%;
@@ -15,13 +14,13 @@
   width: 16.39%;
 }
 .teams table th:nth-child(3) {
-  width: 90px;
+  width: 10%;
 }
 .teams table th:nth-child(4) {
   width: auto;
 }
 .teams table th:nth-child(5) {
-  width: 114px;
+  width: 14%;
 }
 .memberCount {
   text-align: center;
@@ -59,9 +58,9 @@ dialog.edit {
 }
 .roster > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 80px 184px 32px;
+  grid-template-columns: minmax(0, 1fr) 15% minmax(0, 34%) 32px;
   align-items: center;
-  min-width: 560px;
+  min-width: 0;
   gap: 16px;
   padding: 8px 16px;
   border-top: 1px solid #eef0f3;

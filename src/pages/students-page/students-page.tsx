@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useList } from "../../data/api";
+import { useRows } from "../../data/api";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { useStudents } from "../../data/students";
+import { studentView, type StudentRow } from "../../data/students";
 import { useDocumentTitle } from "../../hooks/use-document-title";
 import { StudentsFilters } from "./components/students-filters";
 import { StudentsTable } from "./components/students-table";
@@ -13,12 +13,13 @@ import addIcon from "../../assets/icons/icon-01.svg";
 
 export function StudentsPage() {
   useDocumentTitle("Студенты");
-  const students = useStudents();
-  const teams = useList<{ id: number; name: string }>("/teams");
+  const rows = useRows<StudentRow>("/pages/students");
+  const students = rows?.map(studentView) ?? [];
+  const teams = useRows<{ id: number; name: string }>("/teams");
   const names = new Map<string, number>();
-  for (const t of teams) names.set(t.name, (names.get(t.name) ?? 0) + 1);
+  for (const t of teams ?? []) names.set(t.name, (names.get(t.name) ?? 0) + 1);
   const teamOptions = new Map(
-    teams.map((t) => [
+    (teams ?? []).map((t) => [
       names.get(t.name) === 1 ? t.name : t.name + " · №" + t.id,
       t.id,
     ]),
@@ -90,9 +91,10 @@ export function StudentsPage() {
 
           onTermChange={setTerm}
           onReset={resetFilters}
-          count={filteredStudents.length}
+          count={rows ? filteredStudents.length : undefined}
         />
         <StudentsTable
+          loading={!rows || !teams}
           students={filteredStudents}
           activeTerm={highlightedTerm}
         />

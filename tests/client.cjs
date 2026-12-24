@@ -86,7 +86,7 @@ const mock = {
   "/pages/teams": pageOf([
     {
       ...team,
-      universities: [university],
+      universities: [other, university],
       members_count: 2,
       status: "active",
       active_projects: [],
@@ -104,7 +104,12 @@ const mock = {
         { team_name: "Импульс", team_id: 2, role: "Дизайнер" },
       ],
       periods: [
-        { period_name: "Декабрь", team_name: team.name, team_id: team.id },
+        {
+          period_name: "Декабрь",
+          project_team_id: 1,
+          team_name: team.name,
+          team_id: team.id,
+        },
       ],
     })),
   ),
@@ -139,18 +144,22 @@ const artifacts = [];
 const writes = [];
 let fail = "";
 let deleted = false;
+const createdMeetings = [];
+let holdLists;
 async function handle(route) {
   const request = route.request();
   const url = new URL(request.url());
   if (url.hostname !== "app.invalid") return route.abort();
   if (!url.pathname.startsWith("/api/v1/")) {
-    const file = /^\/assets\/[\w.-]+\.(js|css)$/.test(url.pathname)
+    const file = /^\/assets\/[\w.-]+\.(js|css|svg|woff2)$/.test(url.pathname)
       ? url.pathname
       : "/index.html";
     return route.fulfill({ path: path.join(__dirname, "../dist", file) });
   }
   const id = url.pathname.slice("/api/v1".length);
   if (request.method() === "GET") {
+    if (holdLists && (id.startsWith("/pages/") || id === "/meetings"))
+      await holdLists;
     if (id === "/meetings/1" && !deleted)
       return route.fulfill({ json: meeting });
     if (id === "/meetings")
@@ -167,6 +176,12 @@ async function handle(route) {
       return route.fulfill({ status: 204 });
     }
     const body = request.postDataJSON();
+    if (id === "/teams/1/meetings" && request.method() === "POST") {
+      createdMeetings.push(body);
+      return route.fulfill({
+        json: { ...meeting, ...body, id: 10 + createdMeetings.length },
+      });
+    }
     writes.push({ id, body });
     if (fail === id) {
       fail = "";
@@ -255,7 +270,70 @@ async function run() {
       assert.ok(scroll <= w + 1, name + " " + scroll + " > " + w);
   };
   try {
+    mock["/pages/projects"].items[0].curator_ids = [1];
+    meeting.status = "completed";
+    meeting.attendance = [{ account_id: 1, present: true }];
+    await go("/statistics");
+    await page.getByText("1/1").waitFor();
+    if (process.env.CLIENT_SNAP)
+      await page.screenshot({ path: "dist/stats.png" });
+    assert.equal(await page.locator("tbody td").nth(2).innerText(), "2");
+    await page.locator("tbody a").click();
+    await page.getByText("Встречи 1/1").waitFor();
+    if (process.env.CLIENT_SNAP)
+      await page.screenshot({ path: "dist/curator.png" });
+    await checkWidth();
+    mock["/pages/projects"].items[0].curator_ids = [];
+    meeting.status = "scheduled";
+    meeting.attendance = [];
+    for (const path of [
+      "/students",
+      "/teams",
+      "/projects",
+      "/meetings",
+      "/statistics",
+    ]) {
+      let release;
+      holdLists = new Promise((resolve) => {
+        release = resolve;
+      });
+      await go(path);
+      await page.locator("tbody [role=status]").waitFor();
+      assert.ok(await page.locator("aside").isVisible());
+      assert.ok(await page.locator("thead").isVisible());
+      assert.ok(await page.locator("main h1").isVisible());
+      release();
+      holdLists = undefined;
+      await page.locator("tbody [role=status]").waitFor({ state: "hidden" });
+      if (path === "/teams")
+        assert.equal(
+          await page.locator('td[data-label="Вуз"]').innerText(),
+          "УрФУ",
+        );
+      for (const width of [390, 768, 1024, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await checkWidth();
+      }
+    }
     await go("/students");
+    await button("Новый студент").click();
+    await page.getByRole("button", { name: /Добавить вуз/ }).click();
+    await page.getByPlaceholder("Название вуза").waitFor();
+    if (process.env.CLIENT_SNAP)
+      await page.screenshot({ path: "dist/student.png" });
+    await page.setViewportSize({ width: 390, height: 480 });
+    await checkWidth();
+    assert.ok(
+      await page
+        .locator("dialog form")
+        .evaluate(
+          (el) =>
+            el.scrollHeight > el.clientHeight &&
+            el.scrollWidth <= el.clientWidth,
+        ),
+    );
+    await button("Закрыть").click();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await label("Все периоды").selectOption("Декабрь");
     await label("Все команды").selectOption("Спектр");
     assert.equal(await page.locator("tbody a").count(), 2);
@@ -266,14 +344,46 @@ async function run() {
     await go("/teams/1?assignment=1");
     assert.match(await page.locator("main time").innerText(), /00:15/);
     await checkTimeLabels();
+    await page.getByText("Ссылок пока нет.").waitFor();
+    await page.getByRole("link", { name: "Состав", exact: true }).click();
+    assert.equal(
+      await page
+        .locator('td[data-label="Другие практикумы"]')
+        .first()
+        .innerText(),
+      "—",
+    );
     await page.getByRole("link", { name: "Встречи и протоколы" }).click();
     assert.equal(
       await page.locator('td[data-label="Время"]').innerText(),
       "00:15",
     );
     await checkTimeLabels();
+    const teamUrl = page.url();
+    await page.locator('td[data-label="Дата"] button').click();
+    await button("Начать встречу").waitFor();
+    assert.equal(page.url(), teamUrl);
+    if (process.env.CLIENT_SNAP)
+      await page.screenshot({ path: "dist/drawer.png" });
+    await button("Изменить").click();
+    await button("Изменить эту встречу").click();
+    await page.getByText("Изменить встречу").waitFor();
+    const checkDialog = async (title) => {
+      const form = page.getByRole("dialog", { name: title });
+      const size = await form.evaluate((el) => [
+        el.offsetWidth,
+        el.offsetHeight,
+      ]);
+      assert.deepEqual(size, [740, 338]);
+    };
+    await checkDialog("Изменить встречу");
+    if (process.env.CLIENT_SNAP)
+      await page.screenshot({ path: "dist/edit.png" });
+    await page.keyboard.press("Escape");
+    await button("Закрыть").click();
+    assert.equal(page.url(), teamUrl);
     await go("/meetings");
-    const original = page.getByRole("link", { name: /Планирование спринта/ });
+    const original = page.getByRole("button", { name: /Планирование спринта/ });
     const nameWidth = await original.evaluate(
       (e) => e.closest("th").clientWidth,
     );
@@ -281,15 +391,33 @@ async function run() {
     await checkTimeLabels();
     if (process.env.CLIENT_SNAP)
       await page.screenshot({ path: "dist/calendar.png" });
+    await button("Встреча").click();
+    await page.locator("[name=team]").selectOption("1");
+    await checkDialog("Создать встречу");
+    if (process.env.CLIENT_SNAP)
+      await page.getByRole("dialog").screenshot({ path: "dist/create.png" });
+    await label("Повтор").selectOption("7");
+    assert.equal(await page.locator("[name=count]").inputValue(), "2");
+    await button("Сохранить и закрыть").click();
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
+    assert.equal(createdMeetings.length, 2);
+    for (const key of ["starts_at", "ends_at"]) {
+      assert.equal(
+        Date.parse(createdMeetings[1][key]) - Date.parse(createdMeetings[0][key]),
+        7 * 86400000,
+      );
+    }
     await original.click();
+    await button("Отменить").waitFor();
+    assert.equal(new URL(page.url()).pathname, "/meetings");
     await button("Отменить").click();
+    await button("Отменить эту встречу").click();
     await button("Восстановить").waitFor();
     await button("Закрыть").click();
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
     await page.getByText("Календарь встреч").waitFor();
     assert.equal(await original.count(), 0);
-    await label("Дополнительные фильтры").click();
     await label("Показать отменённые встречи").check();
-    await label("Дополнительные фильтры").click();
     await original.click();
     await button("Восстановить").click();
     console.log("Calendar invalidation and title width OK", nameWidth);
@@ -299,10 +427,12 @@ async function run() {
     await button("Начать встречу").click();
     await label("Протокол").fill("Текст");
     const names = label("Посещение — Волкова Анна");
-    await names.first().selectOption("true");
-    assert.equal(await names.last().inputValue(), "");
-    await names.last().selectOption("false");
-    await label("Посещение — Иван Куратор").selectOption("false");
+    await names.first().check();
+    assert.ok(await names.last().evaluate((el) => el.indeterminate));
+    await names.last().check();
+    await names.last().uncheck();
+    await label("Посещение — Иван Куратор").check();
+    await label("Посещение — Иван Куратор").uncheck();
     await label("Новая задача").fill("Проверить");
     await label("Исполнитель").selectOption("student:5");
     await button("Добавить").click();
@@ -342,8 +472,10 @@ async function run() {
     assert.equal(await label("Протокол").inputValue(), "Несохранённая версия");
     assert.equal(meeting.minutes, "Текст");
     await page.reload({ waitUntil: "domcontentloaded" });
+    await original.click();
     assert.equal(await label("Протокол").inputValue(), "Текст");
     await button("Сохранить и закрыть").click();
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
     await page.getByText("Календарь встреч").waitFor();
     assert.equal(meeting.status, "completed");
     assert.equal(writes.at(-1).body.tasks[0].id, 11);
@@ -372,11 +504,18 @@ async function run() {
     await checkWidth();
     await button("Закрыть").click();
     mock["/project-teams"].pop();
-    await page.locator('a[href="/meetings/1"]').first().click();
+    await page
+      .locator("[role=grid] button[aria-haspopup=dialog]")
+      .first()
+      .click();
     assert.equal(await label("Протокол").inputValue(), "Текст");
     await button("Удалить встречу").click();
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
     await page.getByText("Календарь встреч").waitFor();
-    assert.equal(await page.locator('a[href="/meetings/1"]').count(), 0);
+    assert.equal(
+      await page.locator("[role=grid] button[aria-haspopup=dialog]").count(),
+      0,
+    );
     assert.equal(deleted, true);
     console.log("Read-only protocol, version conflict and deletion OK");
     await go("/teams/1");
@@ -427,15 +566,35 @@ async function run() {
     await checkWidth();
     await button("Добавить команду в проект").click();
     const form = page.locator("#assign-form");
+    const artifactHeader = page.getByText("Артефакт / Ссылка", { exact: true });
+    await form.waitFor();
+    assert.equal(await artifactHeader.count(), 0);
+    await label("Артефакт").fill("Figma");
+    await label("Ссылка").fill("https://www.figma.com/");
+    await button("Добавить").click();
+    await artifactHeader.waitFor();
+    await button("Удалить").click();
+    assert.equal(await artifactHeader.count(), 0);
     const period = form.locator('[name="period"]');
     const semesters = () =>
-      period.evaluate((input) => Array.from(input.list.options, (o) => o.value));
+      period.evaluate((input) =>
+        Array.from(input.list.options, (o) => o.value),
+      );
     assert.deepEqual(await semesters(), [
-      "Весна 2024", "Осень 2024", "Весна 2025", "Осень 2025",
-      "Весна 2026", "Осень 2026", "Весна 2027", "Осень 2027",
+      "Весна 2024",
+      "Осень 2024",
+      "Весна 2025",
+      "Осень 2025",
+      "Весна 2026",
+      "Осень 2026",
+      "Весна 2027",
+      "Осень 2027",
     ]);
     await form.locator('[name="start"]').fill("2029-09-01");
-    assert.deepEqual((await semesters()).slice(-2), ["Весна 2029", "Осень 2029"]);
+    assert.deepEqual((await semesters()).slice(-2), [
+      "Весна 2029",
+      "Осень 2029",
+    ]);
     await form.locator("select").first().selectOption("1");
     await form.locator("select").nth(1).selectOption("1");
     await form.locator('[name="start"]').fill("2024-02-01");

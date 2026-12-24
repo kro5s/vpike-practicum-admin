@@ -1,4 +1,6 @@
+import { FormBoundary } from "../../components/loading";
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { type Meeting, type MeetingRead } from "../../data/meetings";
 import { practicumInstant, practicumTime } from "../../data/date";
@@ -9,11 +11,22 @@ import styles from "./meeting-dialog.module.css";
 
 type Props = {
   meeting?: Meeting;
+  editText?: boolean;
   onClose: () => void;
   onSave: (date: string, row: MeetingRead) => void;
 };
 
-export function MeetingDialog({ meeting, onClose, onSave }: Props) {
+export function MeetingDialog(props: Props) {
+  return (
+    <FormBoundary onClose={props.onClose}>
+      <LoadedForm {...props} />
+    </FormBoundary>
+  );
+}
+function LoadedForm({ meeting, editText, onClose, onSave }: Props) {
+  const client = useQueryClient();
+  const [interval, setIntervalDays] = useState(0);
+  const [partial, setPartial] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const teams = useTeams();
   const projects = useProjects();
@@ -55,19 +68,56 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
   const save = useSave(
     async (data: FormData) => {
       const payload = {
-        title: String(data.get("title")).trim(),
-        description: String(data.get("description")),
+        title:
+          String(data.get("title") ?? "").trim() ||
+          meeting?.title ||
+          "Встреча · " + teams.find((t) => t.slug === team)!.name.slice(0, 185),
+        description: String(
+          data.get("description") ?? meeting?.description ?? "",
+        ),
         starts_at: practicumInstant(date, start),
         ends_at: end ? practicumInstant(lastDay, end) : null,
         location: String(data.get("location") ?? "").trim(),
         project_team_id: Number(assignment) || null,
         version: meeting?.version,
       };
-      return api<MeetingRead>(
-        meeting ? "/meetings/" + meeting.id : "/teams/" + team + "/meetings",
-        meeting ? "PATCH" : "POST",
-        payload,
-      );
+      if (meeting)
+        return api<MeetingRead>("/meetings/" + meeting.id, "PATCH", payload);
+      const count = interval ? Number(data.get("count")) : 1;
+      const shift = (value: string, index: number) =>
+        new Date(Date.parse(value) + index * interval * 86400000).toISOString();
+      const selected = candidates.find((a) => String(a.id) === assignment);
+      if (
+        selected &&
+        !includesDay(
+          selected,
+          practicumTime(shift(payload.starts_at, count - 1)).date,
+        )
+      )
+        throw new Error(
+          "Последняя встреча выходит за период проекта. Уменьшите число встреч.",
+        );
+      // The API stores each occurrence separately. Never silently retry a partially saved group.
+      const created: MeetingRead[] = [];
+      try {
+        for (let i = 0; i < count; i++) {
+          created.push(
+            await api<MeetingRead>("/teams/" + team + "/meetings", "POST", {
+              ...payload,
+              starts_at: shift(payload.starts_at, i),
+              ends_at: payload.ends_at ? shift(payload.ends_at, i) : null,
+            }),
+          );
+        }
+      } catch (error) {
+        if (!created.length) throw error;
+        setPartial(created.length);
+        await client.invalidateQueries({ queryKey: ["api"] });
+        throw new Error(
+          `Создано встреч: ${created.length} из ${count}. Закройте окно и проверьте календарь перед повторной попыткой.`,
+        );
+      }
+      return created[0];
     },
     (row) => onSave(practicumTime(row.starts_at).date, row),
   );
@@ -84,7 +134,7 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!invalidTime && team && !save.isPending)
+          if (!invalidTime && team && !partial && !save.isPending)
             save.mutate(new FormData(e.currentTarget));
         }}
       >
@@ -93,7 +143,7 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
             {meeting ? "Изменить встречу" : "Создать встречу"}
           </h2>
           {teams.length > 0 && (
-            <button type="submit" disabled={save.isPending}>
+            <button type="submit" disabled={save.isPending || !!partial}>
               Сохранить и закрыть
             </button>
           )}
@@ -109,24 +159,7 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
         ) : (
           <>
             {save.error && <p role="alert">{save.error.message}</p>}
-            <label>
-              Название
-              <input
-                required
-                name="title"
-                pattern=".*\S.*"
-                maxLength={200}
-                defaultValue={meeting?.title}
-              />
-            </label>
-            <label>
-              Описание
-              <input
-                name="description"
-                maxLength={20000}
-                defaultValue={meeting?.description}
-              />
-            </label>
+            {editText && <MeetingText meeting={meeting} />}
             <div className={styles.fields}>
               <label>
                 Дата встречи
@@ -172,8 +205,47 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
                   onChange={(event) => setEnd(event.target.value)}
                 />
               </label>
+              {!meeting && (
+                <label>
+                  Повтор
+                  <span className={styles.repeat}>
+                    <span aria-hidden="true">
+                      {interval === 7
+                        ? "еженедельно"
+                        : interval === 14
+                          ? "каждые две недели"
+                          : "никогда"}
+                    </span>
+                    <select
+                      aria-label="Повтор"
+                      value={interval}
+                      onChange={(e) => setIntervalDays(Number(e.target.value))}
+                    >
+                      <option value={0}>никогда</option>
+                      <option value={7}>еженедельно</option>
+                      <option value={14}>каждые две недели</option>
+                    </select>
+                  </span>
+                </label>
+              )}
             </div>
-            {end && (
+            {interval > 0 && (
+              <label>
+                Всего встреч, включая первую
+                <input
+                  type="number"
+                  name="count"
+                  min={2}
+                  max={52}
+                  required
+                  defaultValue={2}
+                />
+                <small>
+                  Каждая встреча сохраняется и редактируется отдельно.
+                </small>
+              </label>
+            )}
+            {end && (otherDay || invalidTime) && (
               <label className={styles.otherDay}>
                 <input
                   type="checkbox"
@@ -227,12 +299,17 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
                 </option>
                 {teams.map((item) => (
                   <option key={item.slug} value={item.slug}>
-                    {item.name} · №{item.slug}
+                    {item.name}
+                    {teams.some(
+                      (t) => t.name === item.name && t.slug !== item.slug,
+                    ) && ` · №${item.slug}`}
                   </option>
                 ))}
               </select>
             </label>
-            {team &&
+            {(candidates.length > 1 ||
+              (meeting && candidates[0]?.id !== meeting.project_team_id)) &&
+              team &&
               date &&
               (candidates.length ? (
                 <label>
@@ -278,5 +355,30 @@ export function MeetingDialog({ meeting, onClose, onSave }: Props) {
         )}
       </form>
     </dialog>
+  );
+}
+
+function MeetingText({ meeting }: { meeting?: Meeting }) {
+  return (
+    <>
+      <label>
+        Название
+        <input
+          required
+          name="title"
+          pattern=".*\S.*"
+          maxLength={200}
+          defaultValue={meeting?.title}
+        />
+      </label>
+      <label>
+        Описание
+        <input
+          name="description"
+          maxLength={20000}
+          defaultValue={meeting?.description}
+        />
+      </label>
+    </>
   );
 }

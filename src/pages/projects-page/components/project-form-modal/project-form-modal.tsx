@@ -1,3 +1,4 @@
+import { FormBoundary } from "../../../../components/loading";
 import { FormDialog } from "./form-dialog";
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
@@ -18,7 +19,14 @@ type Props = {
   onSave: () => void;
 };
 
-export function ProjectFormModal({ project, onClose, onSave }: Props) {
+export function ProjectFormModal(props: Props) {
+  return (
+    <FormBoundary onClose={props.onClose}>
+      <LoadedForm {...props} />
+    </FormBoundary>
+  );
+}
+function LoadedForm({ project, onClose, onSave }: Props) {
   const [expanded, setExpanded] = useState(false);
   const me = useMe();
   const curators = useList<Account>(

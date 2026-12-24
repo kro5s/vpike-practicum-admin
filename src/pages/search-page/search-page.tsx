@@ -1,3 +1,5 @@
+import { Spinner } from "../../components/loading";
+import shared from "../projects-page/projects-page.module.css";
 import { studentRole } from "../../data/students";
 import { Link, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
@@ -36,10 +38,10 @@ function ResultRows({
         <th scope="row">
           <Link to={`/students/${student.id}`}>{student.name}</Link>
         </th>
-        <td>{student.university}</td>
-        <td>{student.group}</td>
-        <td>{student.team}</td>
-        <td>{studentRole(student.role)}</td>
+        <td data-label={columns[id][1]}>{student.university}</td>
+        <td data-label={columns[id][2]}>{student.group}</td>
+        <td data-label={columns[id][3]}>{student.team}</td>
+        <td data-label={columns[id][4]}>{studentRole(student.role)}</td>
       </tr>
     ));
   if (id === "teams")
@@ -48,10 +50,10 @@ function ResultRows({
         <th scope="row">
           <Link to={`/teams/${team.slug}`}>{team.name}</Link>
         </th>
-        <td>{team.university}</td>
-        <td>{team.project}</td>
-        <td>{team.members}</td>
-        <td>
+        <td data-label={columns[id][1]}>{team.university}</td>
+        <td data-label={columns[id][2]}>{team.project}</td>
+        <td data-label={columns[id][3]}>{team.members}</td>
+        <td data-label={columns[id][4]}>
           <span className={team.active ? styles.active : styles.inactive}>
             {team.active ? "Активна" : "Неактивна"}
           </span>
@@ -66,7 +68,7 @@ function ResultRows({
           {descriptionExcerpt(project.description, query)}
         </small>
       </th>
-      <td>
+      <td data-label={columns[id][1]}>
         <span className={project.active ? styles.active : styles.inactive}>
           {project.active ? "Активный" : "Завершён"}
         </span>
@@ -120,11 +122,13 @@ export function SearchPage() {
         {!visible.length && (
           <p className={styles.empty} role="status">
             {results.error?.message ??
-              (results.loading
-                ? "Поиск…"
-                : query.trim().length < 2
-                  ? "Введите минимум два символа, чтобы начать поиск."
-                  : "Совпадений нет.")}
+              (results.loading ? (
+                <Spinner />
+              ) : query.trim().length < 2 ? (
+                "Введите минимум два символа, чтобы начать поиск."
+              ) : (
+                "Совпадений нет."
+              ))}
           </p>
         )}
         {visible.map((id) => {
@@ -142,7 +146,7 @@ export function SearchPage() {
                 )}
               </div>
               <div
-                className={styles.tableScroll}
+                className={`${styles.tableScroll} ${shared.stacked}`}
                 role="region"
                 aria-labelledby={id}
                 tabIndex={0}

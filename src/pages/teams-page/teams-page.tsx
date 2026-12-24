@@ -1,8 +1,9 @@
+import { LoadingRow } from "../../components/loading";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
-import { useTeams } from "../../data/teams";
+import { useTeamRows } from "../../data/teams";
 import addIcon from "../../assets/icons/icon-01.svg";
 import { useDocumentTitle } from "../../hooks/use-document-title";
 import { TeamFormModal } from "./team-form-modal";
@@ -25,14 +26,16 @@ export function TeamsPage() {
   const [status, setStatus] = useState("");
   const [onlyMine, setOnlyMine] = useState(false);
 
-  const teams = useTeams(onlyMine);
+  const data = useTeamRows(onlyMine);
+  const loading = !data;
+  const teams = data ?? [];
   const visibleTeams = useMemo(
     () =>
       teams.filter((team) => {
         const query = search.toLocaleLowerCase("ru").trim();
         return (
           (!query || team.name.toLocaleLowerCase("ru").includes(query)) &&
-          (!university || team.universities.includes(university)) &&
+          (!university || team.university === university) &&
           (!status || team.active === (status === "Активные"))
         );
       }),
@@ -81,7 +84,11 @@ export function TeamsPage() {
               onChange={(event) => setUniversity(event.target.value)}
             >
               <option value="">Все вузы</option>
-              {[...new Set(teams.flatMap((t) => t.universities))].map((u) => (
+              {[
+                ...new Set(
+                  teams.map((t) => t.university).filter((name) => name !== "—"),
+                ),
+              ].map((u) => (
                 <option key={u}>{u}</option>
               ))}
             </select>
@@ -112,14 +119,16 @@ export function TeamsPage() {
             />
             Только мои
           </label>
-          <span>
-            {visibleTeams.length}{" "}
-            {visibleTeams.length === 1
-              ? "команда"
-              : visibleTeams.length >= 2 && visibleTeams.length <= 4
-                ? "команды"
-                : "команд"}
-          </span>
+          {!loading && (
+            <span>
+              {visibleTeams.length}{" "}
+              {visibleTeams.length === 1
+                ? "команда"
+                : visibleTeams.length >= 2 && visibleTeams.length <= 4
+                  ? "команды"
+                  : "команд"}
+            </span>
+          )}
         </div>
         <div
           className={`${listStyles.tableScroll} ${styles.teams}`}
@@ -138,28 +147,32 @@ export function TeamsPage() {
               </tr>
             </thead>
             <tbody>
-              {visibleTeams.map((team) => (
-                <tr key={team.slug}>
-                  <td>
-                    <Link to={`/teams/${team.slug}`}>{team.name}</Link>
-                  </td>
-                  <td data-label="Вуз">{team.university}</td>
-                  <td data-label="Состав" className={styles.memberCount}>
-                    {team.members}
-                  </td>
-                  <td data-label="Активный проект">{team.project}</td>
-                  <td data-label="Статус">
-                    <span
-                      className={`${listStyles.status} ${team.active ? listStyles.active : listStyles.completed}`}
-                    >
-                      {team.active ? "Активна" : "Неактивна"}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {loading ? (
+                <LoadingRow columns={5} />
+              ) : (
+                visibleTeams.map((team) => (
+                  <tr key={team.slug}>
+                    <td>
+                      <Link to={`/teams/${team.slug}`}>{team.name}</Link>
+                    </td>
+                    <td data-label="Вуз">{team.university}</td>
+                    <td data-label="Состав" className={styles.memberCount}>
+                      {team.members}
+                    </td>
+                    <td data-label="Активный проект">{team.project}</td>
+                    <td data-label="Статус">
+                      <span
+                        className={`${listStyles.status} ${team.active ? listStyles.active : listStyles.completed}`}
+                      >
+                        {team.active ? "Активна" : "Неактивна"}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
-          {!visibleTeams.length && (
+          {!loading && !visibleTeams.length && (
             <p className={listStyles.empty}>Команды не найдены.</p>
           )}
         </div>

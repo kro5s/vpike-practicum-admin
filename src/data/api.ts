@@ -4,6 +4,8 @@ import {
   useMutation,
   useQueryClient,
   useSuspenseQuery,
+  useQuery,
+  type QueryFunctionContext,
 } from "@tanstack/react-query";
 
 const base = (import.meta.env.VITE_API_URL || "/api/v1").replace(/\/$/, "");
@@ -16,7 +18,10 @@ export type Account = {
 };
 export type University = { id: number; name: string };
 export type Page<T> = { items: T[]; total: number };
-export const sessionKey = "vpike.token";
+export const sessionKey =
+  import.meta.env.DEV && import.meta.env.MODE === "demo"
+    ? "vpike.demo.token"
+    : "vpike.token";
 export const sessionEvent = "vpike:session";
 export function setToken(token: string | null) {
   if (token) localStorage.setItem(sessionKey, token);
@@ -93,10 +98,24 @@ export async function collect<T>(path: string, signal?: AbortSignal) {
       return result;
   }
 }
-export function useList<T>(path: string) {
-  return useSuspenseQuery({
+function listQuery<T>(path: string) {
+  return {
     queryKey: ["api", path, "all"],
-    queryFn: ({ signal }) => collect<T>(path, signal),
+    queryFn: ({ signal }: QueryFunctionContext) => collect<T>(path, signal),
+  };
+}
+export function useList<T>(path: string) {
+  return useSuspenseQuery(listQuery<T>(path)).data;
+}
+// Lists with their own loading rows share the same cache as modal forms.
+export function useRows<T>(path: string) {
+  return useQuery({ ...listQuery<T>(path), throwOnError: true }).data;
+}
+export function useRecordData<T>(path: string) {
+  return useQuery({
+    queryKey: ["api", path],
+    queryFn: ({ signal }) => api<T>(path, "GET", undefined, signal),
+    throwOnError: true,
   }).data;
 }
 export const useUniversities = () => useList<University>("/universities");

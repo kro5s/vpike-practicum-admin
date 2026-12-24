@@ -1,3 +1,4 @@
+import { useTeams } from "../../data/teams";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
@@ -18,6 +19,9 @@ export function ProjectCardPage() {
   const { projectId } = useParams();
   const today = useToday();
   const { project, periods, assignments } = useProject(Number(projectId));
+  const universities = new Map(
+    useTeams().map((t) => [Number(t.slug), t.university]),
+  );
   const [isEditing, setIsEditing] = useState(false);
   const [period, setPeriod] = useState("");
   const selectedPeriod = period || periods[0];
@@ -67,9 +71,7 @@ export function ProjectCardPage() {
                 >
                   <div>
                     <strong>{row.team_name}</strong>
-                    <span>
-                      {row.universities.map((u) => u.name).join(", ") || "—"}
-                    </span>
+                    <span>{universities.get(row.team_id) || "—"}</span>
                   </div>
                   <span
                     className={`${shared.status} ${assignmentStatus(row, today) === "active" ? shared.active : shared.completed}`}

@@ -64,3 +64,30 @@ section.card dl {
     margin-bottom: 24px;
   }
 }
+
+.history {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .history thead {
+    display: none;
+  }
+  .history,
+  .history tbody,
+  .history tr,
+  .history td {
+    display: block;
+  }
+  .history td {
+    border: 0;
+    padding: 4px 16px;
+  }
+  .history tr {
+    padding-block: 12px;
+    border-top: 1px solid #eef0f3;
+  }
+  .history td[data-label]::before {
+    content: attr(data-label) " ";
+    color: #646265;
+  }
+}

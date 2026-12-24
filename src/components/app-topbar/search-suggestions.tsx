@@ -1,3 +1,4 @@
+import { Spinner } from "../loading";
 import { Link } from "react-router-dom";
 import {
   categories,
@@ -18,7 +19,7 @@ export function SearchSuggestions({
   if (!results)
     return (
       <div className={styles.suggestions} role="status">
-        {error?.message ?? "Поиск…"}
+        {error?.message ?? <Spinner compact />}
       </div>
     );
   const groups = {

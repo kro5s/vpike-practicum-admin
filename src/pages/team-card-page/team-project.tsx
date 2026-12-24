@@ -1,7 +1,10 @@
-import { useState } from "react";
+import { ArtifactLinks } from "./artifact-links";
+import { Spinner, LoadingRow } from "../../components/loading";
+import { MeetingButton } from "../meeting-card-page";
+import { Suspense, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  useMeetings,
+  useMeetingRows,
   useToggleTask,
   statusLabels,
   type Meeting,
@@ -40,18 +43,18 @@ export function TeamProject({ team, project, period, tab, assignment }: Props) {
   const [params] = useSearchParams();
   const requested = tab ?? params.get("tab") ?? "overview";
   const active = Object.hasOwn(tabs, requested) ? requested : "overview";
-  const meetings = useMeetings({
+  const meetings = useMeetingRows({
     team_id: team.slug,
     project_team_id: String(assignment.id),
   });
-  const upcoming = meetings.find(
+  const upcoming = meetings?.find(
     (m) =>
       (m.status === "scheduled" || m.status === "inProgress") &&
       Date.parse(m.starts_at) >= Date.now(),
   );
   const info = { team, project, period, assignment };
   const work = useWork(assignment.id);
-  const { artifacts } = work;
+
   return (
     <main className={shared.main}>
       <TeamHeading {...info} editable={active === "overview"} />
@@ -128,46 +131,22 @@ export function TeamProject({ team, project, period, tab, assignment }: Props) {
             </section>
             <section className={card.panel}>
               <h2>Артефакты</h2>
-              <dl>
-                {[
-                  ...new Set([
-                    "Figma",
-                    "Доска команды",
-                    "Документация",
-                    "Репозиторий Frontend",
-                    "Репозиторий Backend",
-                    ...artifacts.map((a) => a.name),
-                  ]),
-                ].map((name) => {
-                  const matches = artifacts.filter((a) => a.name === name);
-                  return (
-                    <div key={name}>
-                      <dt>{name}</dt>
-                      <dd>
-                        {matches.length
-                          ? matches.map(({ url }, i) => (
-                              <a
-                                key={i}
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                {url}
-                              </a>
-                            ))
-                          : "—"}
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
+              {!work ? (
+                <Spinner />
+              ) : (
+                <ArtifactLinks artifacts={work.artifacts} />
+              )}
             </section>
           </div>
           <div className={styles.column}>
-            <UpcomingMeeting
-              {...info}
-              team={{ ...team, next: upcoming ?? null }}
-            />
+            {!meetings ? (
+              <Spinner />
+            ) : (
+              <UpcomingMeeting
+                {...info}
+                team={{ ...team, next: upcoming ?? null }}
+              />
+            )}
             <ProjectHistory {...info} />
           </div>
         </div>
@@ -176,7 +155,13 @@ export function TeamProject({ team, project, period, tab, assignment }: Props) {
       {active === "meetings" && <MeetingList meetings={meetings} />}
       {active === "tasks" && <Tasks meetings={meetings} />}
       {active === "checkpoints" && (
-        <Checkpoints team={team} assignmentId={assignment.id} work={work} />
+        <Suspense fallback={<Spinner />}>
+          {!work ? (
+            <Spinner />
+          ) : (
+            <Checkpoints team={team} assignmentId={assignment.id} work={work} />
+          )}
+        </Suspense>
       )}
     </main>
   );
@@ -207,9 +192,9 @@ function Filters({
   );
 }
 
-function MeetingList({ meetings }: { meetings: Meeting[] }) {
+function MeetingList({ meetings }: { meetings: Meeting[] | undefined }) {
   const [filter, setFilter] = useState("all");
-  const filtered = meetings.filter(
+  const filtered = (meetings ?? []).filter(
     (m) => filter === "all" || m.status === filter,
   );
   return (
@@ -245,45 +230,51 @@ function MeetingList({ meetings }: { meetings: Meeting[] }) {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((meeting, i) => (
-              <tr key={meeting.id}>
-                <td>{i + 1}</td>
-                <td data-label="Дата">
-                  <Link
-                    className={styles.projectLink}
-                    to={`/meetings/${meeting.id}`}
-                  >
-                    {new Date(meeting.date + "T12:00").toLocaleDateString(
-                      "ru",
-                      {
-                        weekday: "short",
-                        day: "2-digit",
-                        month: "2-digit",
-                        year: "numeric",
-                      },
-                    )}
-                  </Link>
-                </td>
-                <td data-label="Время">{meeting.start}</td>
-                <td data-label="Присутствовавшие кураторы">
-                  <Curators meeting={meeting} present={true} />
-                </td>
-                <td data-label="Без отметки">
-                  <Curators meeting={meeting} present={undefined} />
-                </td>
-                <td data-label="Статус">
-                  <span
-                    className={`${shared.status} ${styles[meeting.status]}`}
-                  >
-                    {statusLabels[meeting.status]}
-                  </span>
-                </td>
-              </tr>
-            ))}
+            {!meetings ? (
+              <LoadingRow columns={6} />
+            ) : (
+              filtered.map((meeting, i) => (
+                <tr key={meeting.id}>
+                  <td>{i + 1}</td>
+                  <td data-label="Дата">
+                    <MeetingButton
+                      className={styles.projectLink}
+                      id={meeting.id}
+                    >
+                      {new Date(meeting.date + "T12:00").toLocaleDateString(
+                        "ru",
+                        {
+                          weekday: "short",
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                        },
+                      )}
+                    </MeetingButton>
+                  </td>
+                  <td data-label="Время">{meeting.start}</td>
+                  <td data-label="Присутствовавшие кураторы">
+                    <Curators meeting={meeting} present={true} />
+                  </td>
+                  <td data-label="Без отметки">
+                    <Curators meeting={meeting} present={undefined} />
+                  </td>
+                  <td data-label="Статус">
+                    <span
+                      className={`${shared.status} ${styles[meeting.status]}`}
+                    >
+                      {statusLabels[meeting.status]}
+                    </span>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
-      {!filtered.length && <p className={card.emptyTeams}>Встреч нет</p>}
+      {meetings && !filtered.length && (
+        <p className={card.emptyTeams}>Встреч нет</p>
+      )}
     </section>
   );
 }
@@ -310,10 +301,10 @@ function Curators({
   );
 }
 
-function Tasks({ meetings }: { meetings: Meeting[] }) {
+function Tasks({ meetings }: { meetings: Meeting[] | undefined }) {
   const toggle = useToggleTask();
   const [filter, setFilter] = useState("all");
-  const tasks = meetings
+  const tasks = (meetings ?? [])
     .flatMap((meeting) => meeting.tasks)
     .filter((task) => filter === "all" || task.done === (filter === "done"));
   return (
@@ -343,48 +334,54 @@ function Tasks({ meetings }: { meetings: Meeting[] }) {
             </tr>
           </thead>
           <tbody>
-            {tasks.map((task) => (
-              <tr key={task.id}>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={task.title}
-                    checked={task.done}
-                    disabled={toggle.isPending}
-                    onChange={() => toggle.mutate(task)}
-                  />
-                </td>
-                <td data-label="Задача">
-                  <Link
-                    className={styles.projectLink}
-                    to={"/meetings/" + task.meeting_id}
-                  >
-                    {task.title}
-                  </Link>
-                </td>
-                <td data-label="Исполнитель">
-                  {task.owner_name ?? "Без исполнителя"}
-                  {task.student_id && (
-                    <small className={styles.detail}>
-                      Студент №{task.student_id}
-                    </small>
-                  )}
-                  {task.account_id && (
-                    <small className={styles.detail}>
-                      Куратор №{task.account_id}
-                    </small>
-                  )}
-                </td>
-                <td data-label="Роль">{studentRole(task.role ?? "—")}</td>
-                <td data-label="Статус">
-                  {task.done ? "Выполнена" : "Открыта"}
-                </td>
-              </tr>
-            ))}
+            {!meetings ? (
+              <LoadingRow columns={5} />
+            ) : (
+              tasks.map((task) => (
+                <tr key={task.id}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={task.title}
+                      checked={task.done}
+                      disabled={toggle.isPending}
+                      onChange={() => toggle.mutate(task)}
+                    />
+                  </td>
+                  <td data-label="Задача">
+                    <MeetingButton
+                      className={styles.projectLink}
+                      id={task.meeting_id}
+                    >
+                      {task.title}
+                    </MeetingButton>
+                  </td>
+                  <td data-label="Исполнитель">
+                    {task.owner_name ?? "Без исполнителя"}
+                    {task.student_id && (
+                      <small className={styles.detail}>
+                        Студент №{task.student_id}
+                      </small>
+                    )}
+                    {task.account_id && (
+                      <small className={styles.detail}>
+                        Куратор №{task.account_id}
+                      </small>
+                    )}
+                  </td>
+                  <td data-label="Роль">{studentRole(task.role ?? "—")}</td>
+                  <td data-label="Статус">
+                    {task.done ? "Выполнена" : "Открыта"}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
-      {!tasks.length && <p className={card.emptyTeams}>Задач нет</p>}
+      {meetings && !tasks.length && (
+        <p className={card.emptyTeams}>Задач нет</p>
+      )}
     </section>
   );
 }
