@@ -1,5 +1,5 @@
 import { FormBoundary } from "../../components/loading";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { api, useToday, useSave } from "../../data/api";
 import { useAssignments, type Project } from "../../data/projects";
@@ -200,71 +200,12 @@ function LoadedForm({ projects, teams, onSave, onClose }: Props) {
                 )
               )}
             </form>
-            Артефакты
-            {artifacts.length > 0 && (
-              <div className={styles.artifacts}>
-                <div>Артефакт / Ссылка</div>
-                {artifacts.map((item, index) => (
-                  <div key={index}>
-                    <a href={item.url} target="_blank" rel="noreferrer">
-                      {item.name}
-                    </a>
-                    <div>{item.url}</div>
-                    <button
-                      type="button"
-                      disabled={save.isPending}
-                      className={styles.reset}
-                      onClick={() =>
-                        setArtifacts(artifacts.filter((a) => a !== item))
-                      }
-                    >
-                      Удалить
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <form
-              ref={artifactForm}
-              className={styles.addArtifact}
-              onSubmit={(event) => {
-                event.preventDefault();
-                const data = new FormData(event.currentTarget);
-                setArtifacts([
-                  ...artifacts,
-                  {
-                    name: String(data.get("name")).trim(),
-                    url: String(data.get("url")).trim(),
-                  },
-                ]);
-                event.currentTarget.reset();
-              }}
-            >
-              <input
-                name="name"
-                maxLength={200}
-                aria-label="Артефакт"
-                placeholder="Артефакт"
-                required
-                pattern=".*\S.*"
-              />
-              <input
-                type="url"
-                name="url"
-                maxLength={2083}
-                aria-label="Ссылка"
-                placeholder="Ссылка"
-                required
-                pattern="https?://.+"
-              />
-              <button
-                className={styles.primaryButton}
-                type="submit"
-                disabled={save.isPending}
-              >
-                Добавить
-              </button>
-            </form>
+            <ArtifactFields
+              artifacts={artifacts}
+              setArtifacts={setArtifacts}
+              artifactForm={artifactForm}
+              pending={save.isPending}
+            />
             {save.error && !invalid && !overlap && (
               <p role="alert">{save.error.message}</p>
             )}
@@ -280,5 +221,90 @@ function LoadedForm({ projects, teams, onSave, onClose }: Props) {
         )}
       </div>
     </dialog>
+  );
+}
+
+export type DraftArtifact = Artifact & { id?: number };
+export function ArtifactFields({
+  artifacts,
+  setArtifacts,
+  artifactForm,
+  pending,
+}: {
+  artifacts: DraftArtifact[];
+  setArtifacts: (items: DraftArtifact[]) => void;
+  artifactForm: RefObject<HTMLFormElement | null>;
+  pending: boolean;
+}) {
+  return (
+    <>
+      Артефакты
+      {artifacts.length > 0 && (
+        <div className={styles.artifacts}>
+          <div>Артефакт / Ссылка</div>
+          {artifacts.map((item, index) => (
+            <div key={index}>
+              <a href={item.url} target="_blank" rel="noreferrer">
+                {item.name}
+              </a>
+              <div title={item.url}>{item.url}</div>
+              <button
+                type="button"
+                disabled={pending}
+                className={styles.trash}
+                aria-label="Удалить"
+                title={`Удалить «${item.name}»`}
+                onClick={() =>
+                  setArtifacts(artifacts.filter((a) => a !== item))
+                }
+              />
+            </div>
+          ))}
+        </div>
+      )}
+      <form
+        ref={artifactForm}
+        className={styles.addArtifact}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          setArtifacts([
+            ...artifacts,
+            {
+              name: String(data.get("name")).trim(),
+              url: String(data.get("url")).trim(),
+            },
+          ]);
+          event.currentTarget.reset();
+        }}
+      >
+        <input
+          name="name"
+          readOnly={pending}
+          maxLength={200}
+          aria-label="Артефакт"
+          placeholder="Артефакт"
+          required
+          pattern=".*\S.*"
+        />
+        <input
+          type="url"
+          name="url"
+          readOnly={pending}
+          maxLength={2083}
+          aria-label="Ссылка"
+          placeholder="Ссылка"
+          required
+          pattern="https?://.+"
+        />
+        <button
+          className={styles.primaryButton}
+          type="submit"
+          disabled={pending}
+        >
+          Добавить
+        </button>
+      </form>
+    </>
   );
 }

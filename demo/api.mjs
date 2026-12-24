@@ -340,8 +340,24 @@ export function createDemo(now = Date.now()) {
       });
       return row;
     }
-    if (resource === "project-teams" && section === "artifacts")
-      return save(work.get(id).artifacts, body);
+    if (resource === "project-teams" && section === "artifacts") {
+      const record = work.get(id);
+      if (method === "PATCH") {
+        const kept = record.artifacts.filter(
+          (a) => !body.remove_ids.includes(a.id),
+        );
+        if (kept.length + body.remove_ids.length !== record.artifacts.length)
+          throw Object.assign(new Error("Список артефактов изменился"), {
+            status: 409,
+          });
+        record.artifacts = [
+          ...kept,
+          ...body.add.map((a) => ({ ...a, id: serial++ })),
+        ];
+        return {};
+      }
+      return save(record.artifacts, body);
+    }
     if (resource === "project-teams" && section === "grades") {
       const grades = work.get(id).grades;
       const grade = {

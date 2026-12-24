@@ -9,6 +9,7 @@ import {
   type Project,
 } from "../../data/projects";
 import { practicumTime } from "../../data/date";
+import { EditAssignmentDialog } from "../home-page/edit-assignment-dialog";
 import { TeamFormModal } from "../teams-page/team-form-modal";
 import styles from "./team-card-page.module.css";
 import shared from "../projects-page/projects-page.module.css";
@@ -63,7 +64,13 @@ export function TeamHeading({
           Редактировать
         </button>
       )}
-      {editing && (
+      {editing && assignment && (
+        <EditAssignmentDialog
+          assignment={assignment}
+          onClose={() => setEditing(false)}
+        />
+      )}
+      {editing && !assignment && (
         <TeamFormModal
           team={team}
           onClose={() => setEditing(false)}

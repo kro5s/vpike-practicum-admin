@@ -346,7 +346,32 @@
   background: #e3f0ff;
 }
 .artifacts > div + div {
+  position: relative;
+  padding-right: 52px;
   border-top: 1px solid #eef0f3;
+}
+.artifacts > div > div,
+.artifacts a {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.trash {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 1px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent url("../../assets/icons/meeting-trash.svg") center /
+    15px 17px no-repeat;
+  cursor: pointer;
+}
+.trash:hover {
+  background-color: #fff1f1;
 }
 .artifacts a {
   color: #3360a2;
@@ -356,14 +381,19 @@
   margin-top: 8px;
   display: grid;
   gap: 8px;
-  grid-template-columns: 1fr 1.2fr auto;
+  grid-template-columns: 1fr 1.21fr auto;
   align-items: center;
 }
 .addArtifact input {
+  height: 40px;
   min-width: 0;
   border-radius: 12px;
   border: 1px solid #e1e9f1;
   padding: 8px 12px;
+}
+.addArtifact input::placeholder {
+  color: #646265;
+  opacity: 1;
 }
 .addArtifact button {
   min-height: 36px;
