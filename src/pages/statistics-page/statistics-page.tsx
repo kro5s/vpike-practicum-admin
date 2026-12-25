@@ -1,4 +1,5 @@
 import { LoadingRow, Spinner } from "../../components/loading";
+import { Fragment } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
@@ -20,6 +21,35 @@ function plural(count: number, one: string, few: string, many: string) {
     default:
       return many;
   }
+}
+
+type ReportProject = CuratorReport["projects"][number];
+
+function ProjectLink({ project }: { project: ReportProject }) {
+  const [params] = useSearchParams();
+  const period = params.get("period");
+  return (
+    <Link
+      to={{
+        pathname: `/projects/${project.id}`,
+        search: period ? new URLSearchParams({ period }).toString() : "",
+      }}
+    >
+      {project.name}
+    </Link>
+  );
+}
+
+function TeamLinks({ team }: { team: ReportProject["teams"][number] }) {
+  return team.assignments.map((assignment, index) => (
+    <Fragment key={assignment.id}>
+      {index > 0 && ", "}
+      <Link to={`/teams/${team.slug}?assignment=${assignment.id}`}>
+        {team.name}
+        {team.assignments.length > 1 && ` (${assignment.period_name})`}
+      </Link>
+    </Fragment>
+  ));
 }
 
 function CuratorTable({
@@ -59,7 +89,19 @@ function CuratorTable({
                   <td>
                     <ol>
                       {report.projects.map((project) => (
-                        <li key={project.id}>{project.name}</li>
+                        <li key={project.id}>
+                          <ProjectLink project={project} />
+                          {project.teams.length > 0 && (
+                            <div className={styles.projectTeams}>
+                              {project.teams.map((team, index) => (
+                                <Fragment key={team.slug}>
+                                  {index > 0 && ", "}
+                                  <TeamLinks team={team} />
+                                </Fragment>
+                              ))}
+                            </div>
+                          )}
+                        </li>
                       ))}
                     </ol>
                   </td>
@@ -101,14 +143,16 @@ function CuratorDetails({ report }: { report: CuratorReport }) {
         <h2>Проекты и команды</h2>
         {projects.map((project) => (
           <article className={styles.project} key={project.id}>
-            <h3>{project.name}</h3>
+            <h3>
+              <ProjectLink project={project} />
+            </h3>
             <div className={styles.teams}>
               {project.teams.length === 0 && <span>Нет команд за период</span>}
               {project.teams.map((team) => (
                 <div key={team.slug} className={styles.team}>
                   <div>
                     <h4>
-                      {team.name} · <span>{team.university}</span>
+                      <TeamLinks team={team} /> · <span>{team.university}</span>
                     </h4>
                     Встречи {team.attended}/{team.meetings}
                   </div>

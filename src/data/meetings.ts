@@ -1,5 +1,6 @@
 import { useRows, api, useResource, useSave } from "./api";
 import { practicumTime } from "./date";
+import { useQuery } from "@tanstack/react-query";
 
 export const statusLabels = {
   completed: "Проведена",
@@ -62,9 +63,9 @@ export function taskPayload({ id, title, done, ...owner }: MeetingTask) {
   return { id, title, done, ...participantIds(owner) };
 }
 
-export function meetingView(row: MeetingRead, team: string) {
-  const start = practicumTime(row.starts_at);
-  const end = row.ends_at && practicumTime(row.ends_at);
+type Roster = Pick<MeetingRead, "students" | "curators" | "previous_tasks">;
+
+function rosterView(row: Roster) {
   const students = row.students.map((s) => ({
     ...s,
     key: participantKey(s),
@@ -81,6 +82,32 @@ export function meetingView(row: MeetingRead, team: string) {
     label: c.full_name + " · куратор #" + c.account_id,
     role: "Куратор",
   }));
+  return { students, curators, previous_tasks: row.previous_tasks };
+}
+
+export function useMeetingPreview(
+  meetingId: number,
+  teamSlug: string,
+  schedule: { starts_at: string; project_team_id: number | null } | null,
+) {
+  const params = new URLSearchParams({ meeting_id: String(meetingId) });
+  if (schedule) {
+    params.set("starts_at", schedule.starts_at);
+    if (schedule.project_team_id)
+      params.set("project_team_id", String(schedule.project_team_id));
+  }
+  const path = `/teams/${teamSlug}/meeting-preview?${params}`;
+  return useQuery({
+    queryKey: ["api", path],
+    queryFn: ({ signal }) => api<Roster>(path, "GET", undefined, signal),
+    select: rosterView,
+    enabled: !!schedule,
+  });
+}
+
+export function meetingView(row: MeetingRead, team: string) {
+  const start = practicumTime(row.starts_at);
+  const end = row.ends_at && practicumTime(row.ends_at);
   return {
     ...row,
     team,
@@ -90,8 +117,7 @@ export function meetingView(row: MeetingRead, team: string) {
     start: start.time,
     end: end ? end.time : "",
     endDate: end ? end.date : start.date,
-    students,
-    curators,
+    ...rosterView(row),
     marks: Object.fromEntries(
       row.attendance.map((a) => [participantKey(a), a.present]),
     ),

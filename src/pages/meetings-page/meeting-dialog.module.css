@@ -84,12 +84,12 @@
   color: #646265;
   padding-inline: 8px;
 }
-.dialog .otherDay {
+label.otherDay {
   flex-direction: row;
   align-items: center;
   gap: 8px;
 }
-.otherDay input {
+label.otherDay input {
   width: 18px;
   height: 18px;
   accent-color: #004a99;
@@ -125,11 +125,9 @@
   padding-left: 36px;
   position: relative;
 }
-.fields input::-webkit-calendar-picker-indicator {
+.fields input[type="date"]::-webkit-calendar-picker-indicator {
   opacity: 0;
   cursor: pointer;
-}
-.fields input[type="date"]::-webkit-calendar-picker-indicator {
   position: absolute;
   left: 6px;
   width: 20px;

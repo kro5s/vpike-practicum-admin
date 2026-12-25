@@ -71,6 +71,7 @@ export function useStatistics(period: string) {
                 const states = linked.map((a) => assignmentStatus(a, today));
                 return {
                   ...t,
+                  assignments: linked,
                   students: linked.flatMap((a) => [
                     ...(studentIds.get(a.id) ?? []),
                   ]),

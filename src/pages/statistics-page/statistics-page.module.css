@@ -107,12 +107,22 @@
   padding-left: 21px;
 }
 
-.table a {
-  color: inherit;
+.table li + li {
+  margin-top: 8px;
+}
+.projectTeams {
+  font-size: 13px;
+  line-height: 18px;
+  color: #646265;
+}
+.table a,
+.project a {
+  color: #000;
   text-decoration: none;
 }
 
-.table a:is(:hover, :focus-visible) {
+.table a:is(:hover, :focus-visible),
+.project a:is(:hover, :focus-visible) {
   color: #004a99;
   text-decoration: underline;
 }
@@ -245,7 +255,6 @@
   }
   .table a {
     font-weight: 500;
-    color: #004a99;
   }
   .table ol {
     margin-block: 8px 12px;

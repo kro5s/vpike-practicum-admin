@@ -110,12 +110,13 @@ export function createDemo(now = Date.now()) {
     const previous = meetings
       .filter(
         (x) =>
+          x.id !== m.id &&
           x.team_id === m.team_id &&
           x.project_team_id === m.project_team_id &&
-          x.starts_at < m.starts_at &&
-          x.status === "completed",
+          Date.parse(x.starts_at) < Date.parse(m.starts_at) &&
+          x.status !== "canceled",
       )
-      .sort((x, y) => y.starts_at.localeCompare(x.starts_at))[0];
+      .sort((x, y) => x.starts_at.localeCompare(y.starts_at));
     return {
       ...m,
       team_name: byId(teams, m.team_id).name,
@@ -136,7 +137,9 @@ export function createDemo(now = Date.now()) {
         };
       }),
       tasks: m.tasks.map(task),
-      previous_tasks: previous?.tasks.map(task) ?? [],
+      previous_tasks: previous.flatMap((x) =>
+        x.tasks.filter((t) => !t.done).map(task),
+      ),
     };
   }
   return function request(method, url, body = {}) {
@@ -261,6 +264,16 @@ export function createDemo(now = Date.now()) {
       }
       if (resource === "teams" && byId(teams, id)) {
         const t = team(byId(teams, id));
+        if (section === "meeting-preview") {
+          const { students, curators, previous_tasks } = meeting({
+            id: +q.get("meeting_id"),
+            team_id: id,
+            project_team_id: +q.get("project_team_id") || null,
+            starts_at: q.get("starts_at"),
+            tasks: [],
+          });
+          return { students, curators, previous_tasks };
+        }
         if (section === "members") return list(roster(id));
         if (section !== "overview") return t;
         const next = calendar().find(
@@ -403,13 +416,26 @@ export function createDemo(now = Date.now()) {
       }
       if (body.version !== m.version)
         throw Object.assign(new Error("Версия изменилась"), { status: 409 });
+      const { completed_previous_task_ids = [], ...changes } = body;
+      const open = meeting({ ...m, ...changes }).previous_tasks;
+      if (completed_previous_task_ids.some((taskId) => !byId(open, taskId)))
+        throw Object.assign(new Error("Список задач изменился"), {
+          status: 409,
+        });
+      for (const source of meetings) {
+        const done = source.tasks.filter((t) =>
+          completed_previous_task_ids.includes(t.id),
+        );
+        if (done.length) source.version++;
+        for (const t of done) t.done = true;
+      }
       if (body.tasks)
-        body.tasks = body.tasks.map((t) => ({
+        changes.tasks = body.tasks.map((t) => ({
           ...t,
           id: t.id ?? serial++,
           meeting_id: id,
         }));
-      return meeting(Object.assign(m, body, { version: m.version + 1 }));
+      return meeting(Object.assign(m, changes, { version: m.version + 1 }));
     }
     throw Object.assign(new Error("Недоступно в демо"), { status: 403 });
   };

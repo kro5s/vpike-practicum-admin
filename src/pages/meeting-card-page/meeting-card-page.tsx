@@ -1,7 +1,10 @@
-import { LoadingDialog } from "../../components/loading";
+import { LoadingDialog, Spinner } from "../../components/loading";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
 import {
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
   createContext,
   useContext,
   type ReactNode,
@@ -11,7 +14,7 @@ import { useMatch, useNavigate } from "react-router-dom";
 import { QueryBoundary } from "../../app/QueryBoundary";
 import {
   useMeeting,
-  useToggleTask,
+  useMeetingPreview,
   participantIds,
   participantKey,
   taskPayload,
@@ -21,10 +24,14 @@ import {
   type MeetingTask,
   type MeetingStatus,
 } from "../../data/meetings";
-import { api, refreshAfterWrite, useSave } from "../../data/api";
+import { api, refreshAfterWrite, useRows, useSave } from "../../data/api";
 import { studentRole } from "../../data/students";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
-import { MeetingDialog } from "../meetings-page/meeting-dialog";
+import type { Assignment } from "../../data/projects";
+import {
+  ScheduleFields,
+  resolveSchedule,
+} from "../meetings-page/schedule-fields";
 import calendar from "../meetings-page/meetings-page.module.css";
 import styles from "./meeting-card-page.module.css";
 
@@ -71,26 +78,58 @@ type Draft = Omit<Meeting, "tasks"> & { tasks: MeetingTask[] };
 function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
   const current = useMeeting(id);
   const drawer = useRef<HTMLDialogElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [editText, setEditText] = useState(false);
   const [editing, setEditing] = useState<Meeting | null>(null);
   const [title, setTitle] = useState("");
   const [owner, setOwner] = useState("");
-  const [editingTask, setEditingTask] = useState<{
-    index: number;
-    source: Draft;
-  } | null>(null);
+  const [editingTask, setEditingTask] = useState<number | null>(null);
+  const [completed, setCompleted] = useState<number[]>([]);
   const taskInput = useRef<HTMLInputElement>(null);
-  const meeting = draft ?? editingTask?.source ?? current;
+  // Keep the version seen when editing began, even if a background refetch completes.
+  const meeting = draft ?? editing ?? current;
   const { status, tasks, marks } = meeting;
-  const participants = [...meeting.curators, ...meeting.students];
   const started = status === "inProgress";
+  const live = started && !editing;
   const path = "/meetings/" + meeting.id;
   const client = useQueryClient();
-  const canEditTasks = status !== "canceled";
-  const dirty = !!draft || !!title.trim() || editingTask !== null;
-  const invalidTask = editingTask !== null && !title.trim();
+  const dirty =
+    !!draft || !!title.trim() || editingTask !== null || completed.length > 0;
   const allowClose = useUnsavedChanges(dirty);
+
+  const assignments = useRows<Assignment>("/project-teams", !!editing);
+  const options = resolveSchedule(meeting, assignments ?? []);
+  const schedule = editing && assignments ? options.payload : null;
+  const moved =
+    schedule &&
+    (meeting.teamSlug !== editing?.teamSlug ||
+      meeting.date !== editing?.date ||
+      meeting.start !== editing?.start ||
+      schedule.project_team_id !== editing?.project_team_id);
+  const roster = useMeetingPreview(
+    id,
+    meeting.teamSlug,
+    moved ? schedule : null,
+  );
+  const { curators, students, previous_tasks } =
+    moved && roster.data ? roster.data : meeting;
+  const previous = previous_tasks.map((task) =>
+    completed.includes(task.id) ? { ...task, done: true } : task,
+  );
+  const completedIds = previous
+    .filter((task) => task.done)
+    .map((task) => task.id);
+  const participants = [...curators, ...students];
+  const hasParticipant = (key: string) =>
+    !key || participants.some((p) => p.key === key);
+  const invalidMarks = Object.keys(marks).some((key) => !hasParticipant(key));
+  const invalidOwner =
+    !hasParticipant(owner) ||
+    tasks.some(
+      (task, index) =>
+        index !== editingTask && !hasParticipant(participantKey(task)),
+    );
+  const invalidTask = editingTask !== null && !title.trim();
 
   useEffect(() => {
     const modal = drawer.current!;
@@ -124,13 +163,19 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
     () => api<MeetingRead>(path + "/ktalk-room", "PUT"),
     updateCache,
   );
-  const toggle = useToggleTask();
+
+  function cancelEdit() {
+    clearTask();
+    setCompleted([]);
+    setDraft(null);
+    setEditing(null);
+    save.reset();
+  }
 
   function updatedTasks(): MeetingTask[] {
     if (!title.trim()) return tasks;
     const person = participants.find((p) => p.key === owner);
-    const original =
-      editingTask === null ? undefined : tasks[editingTask.index];
+    const original = editingTask === null ? undefined : tasks[editingTask];
     const task = {
       id: original?.id,
       ...participantIds(person ?? {}),
@@ -142,7 +187,7 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
     };
     return editingTask === null
       ? [...tasks, task]
-      : tasks.map((t, i) => (i === editingTask.index ? task : t));
+      : tasks.map((t, i) => (i === editingTask ? task : t));
   }
   function clearTask() {
     setEditingTask(null);
@@ -151,7 +196,7 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
   }
   function addTask(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || !hasParticipant(owner)) return;
     setDraft({ ...meeting, tasks: updatedTasks() });
     clearTask();
   }
@@ -160,11 +205,30 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
       api<MeetingRead>(path, "PATCH", {
         version: meeting.version,
         ...(next !== status && { status: next }),
-        ...((started || dirty) && { tasks: updatedTasks().map(taskPayload) }),
-        ...(started && {
+        ...(editing &&
+          schedule && {
+            ...(moved && {
+              starts_at: schedule.starts_at,
+              project_team_id: schedule.project_team_id,
+            }),
+            ...((meeting.end !== editing.end ||
+              meeting.endDate !== editing.endDate) && {
+              ends_at: schedule.ends_at,
+            }),
+            ...(meeting.teamSlug !== editing.teamSlug && {
+              team_id: Number(meeting.teamSlug),
+            }),
+            title: meeting.title.trim(),
+            description: meeting.description,
+            location: meeting.location.trim(),
+            minutes: meeting.minutes,
+            tasks: updatedTasks().map(taskPayload),
+            ...(completedIds.length && {
+              completed_previous_task_ids: completedIds,
+            }),
+          }),
+        ...(live && {
           minutes: meeting.minutes,
-          description: meeting.description,
-          location: meeting.location.trim(),
           attendance: participants.flatMap((p) =>
             marks[p.key] == null
               ? []
@@ -175,20 +239,32 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
     (row) => {
       updateCache(row);
       clearTask();
+      setCompleted([]);
       setDraft(null);
-      if (started && row.status === "completed") {
+      setEditing(null);
+      if (live && row.status === "completed") {
         allowClose();
         onClose();
       }
     },
   );
-  const pending =
-    save.isPending || room.isPending || remove.isPending || toggle.isPending;
+  const pending = save.isPending || room.isPending || remove.isPending;
+  const canSave =
+    !pending &&
+    !!schedule &&
+    !!meeting.title.trim() &&
+    !invalidTask &&
+    !invalidOwner &&
+    !invalidMarks &&
+    (!moved || !!roster.data);
+
+  useEffect(() => {
+    content.current?.scrollTo(0, 0);
+  }, [editing, save.error]);
 
   function attendanceField(person: (typeof participants)[number]) {
     const present = marks[person.key];
-    if (!started && (status !== "completed" || present == null))
-      return <span>—</span>;
+    if (!started && present == null) return <span>—</span>;
     return (
       <label className={styles.attendance}>
         <input
@@ -196,7 +272,7 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
           aria-label={`Посещение — ${person.full_name}`}
           aria-description={person.label}
           checked={present === true}
-          disabled={!started || pending}
+          disabled={!live || pending}
           ref={(el) => {
             if (el) el.indeterminate = present == null;
           }}
@@ -239,201 +315,287 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
       aria-labelledby="meeting-title"
       onCancel={(event) => {
         event.preventDefault();
-        if (!pending && !editing) close();
+        if (!pending) close();
       }}
       onClick={(event) => {
-        if (!pending && !editing && event.currentTarget === event.target)
-          close();
+        if (!pending && event.currentTarget === event.target) close();
       }}
     >
-      <div className={styles.content}>
-        <div className={styles.actions}>
-          {status === "scheduled" && (
+      <div className={styles.content} ref={content}>
+        <div className={`${styles.actions} ${styles.toolbar}`}>
+          {editing ? (
             <>
               <button
-                type="button"
+                type="submit"
+                form="meeting-details"
                 className={styles.primary}
-                disabled={pending || dirty}
-                onClick={() => save.mutate("inProgress")}
+                disabled={!canSave}
               >
-                Начать встречу
+                Сохранить
               </button>
-              <ActionMenu label="Изменить" disabled={pending || dirty}>
+              <button type="button" disabled={pending} onClick={cancelEdit}>
+                Отмена
+              </button>
+            </>
+          ) : (
+            <>
+              {status === "scheduled" && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditText(false);
-                    setEditing(current);
-                  }}
+                  className={styles.primary}
+                  disabled={pending}
+                  onClick={() => save.mutate("inProgress")}
                 >
-                  Изменить эту встречу
+                  Начать встречу
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditText(true);
-                    setEditing(current);
-                  }}
-                >
-                  Название и описание
-                </button>
-                {!meeting.ktalk_url && (
-                  <button type="button" onClick={() => room.mutate()}>
-                    Создать комнату Контур.Толк
+              )}
+              {started && (
+                <>
+                  <button
+                    type="button"
+                    className={styles.primary}
+                    disabled={pending}
+                    onClick={() => save.mutate("completed")}
+                  >
+                    Сохранить и закрыть
                   </button>
-                )}
-              </ActionMenu>
-              <ActionMenu label="Отменить" disabled={pending || dirty}>
-                <button type="button" onClick={() => save.mutate("canceled")}>
-                  Отменить эту встречу
+                  <button
+                    type="button"
+                    disabled={pending || !dirty}
+                    onClick={() => save.mutate("inProgress")}
+                  >
+                    Сохранить черновик
+                  </button>
+                </>
+              )}
+              {status === "canceled" ? (
+                <button
+                  type="button"
+                  className={styles.primary}
+                  disabled={pending}
+                  onClick={() => save.mutate("scheduled")}
+                >
+                  Восстановить
                 </button>
-                {deleteButton}
-              </ActionMenu>
+              ) : (
+                <button
+                  type="button"
+                  disabled={pending || dirty}
+                  onClick={() => {
+                    save.reset();
+                    setEditing(current);
+                  }}
+                >
+                  Изменить
+                </button>
+              )}
+              {status === "scheduled" && (
+                <ActionMenu label="Отменить" disabled={pending}>
+                  <button type="button" onClick={() => save.mutate("canceled")}>
+                    Отменить эту встречу
+                  </button>
+                  {deleteButton}
+                </ActionMenu>
+              )}
             </>
           )}
-          {status === "canceled" && (
-            <button
-              type="button"
-              className={styles.primary}
-              disabled={pending}
-              onClick={() => save.mutate("scheduled")}
-            >
-              Восстановить
-            </button>
-          )}
-          {started && (
-            <>
-              <button
-                type="button"
-                disabled={pending || invalidTask}
-                className={styles.primary}
-                onClick={() => save.mutate("completed")}
-              >
-                Сохранить и закрыть
-              </button>
-            </>
-          )}
-          {!started && (
-            <button
-              className={styles.close}
-              disabled={pending}
-              type="button"
-              onClick={close}
-            >
-              Закрыть
-            </button>
-          )}
+          <button
+            className={styles.close}
+            disabled={pending}
+            type="button"
+            onClick={close}
+          >
+            Закрыть
+          </button>
         </div>
         {room.error && <p role="alert">{room.error.message}</p>}
         {remove.error && <p role="alert">{remove.error.message}</p>}
         {save.error && <p role="alert">{save.error.message}</p>}
+        {live && dirty && (
+          <small role="status">
+            Есть несохранённые изменения. Чтобы изменить данные встречи и
+            задачи, сохраните черновик.
+          </small>
+        )}
         <div className={styles.titleRow}>
           <div>
-            <h1 title={meeting.title} id="meeting-title">
-              {meeting.team}
+            <h1 id="meeting-title">
+              {editing ? "Изменить встречу" : meeting.title}
             </h1>
-            <p>{meeting.project}</p>
+            {!editing && (
+              <p>
+                {meeting.team} · {meeting.project}
+              </p>
+            )}
           </div>
           <span className={`${calendar.status} ${calendar[status]}`}>
             {statusLabels[status]}
           </span>
         </div>
-        <div className={styles.dateFields}>
-          <label>
-            Дата встречи
-            <input type="date" value={meeting.date} readOnly />
-          </label>
-          <label>
-            Время начала
-            <input type="time" value={meeting.start} readOnly />
-          </label>
-          {meeting.endDate !== meeting.date && (
-            <label>
-              Дата окончания
-              <input type="date" value={meeting.endDate} readOnly />
-            </label>
-          )}
-          <label>
-            Время окончания
-            <input type="time" value={meeting.end} readOnly />
-          </label>
-        </div>
-        {(started || meeting.description) && (
-          <label>
-            Описание
-            {started ? (
-              <input
-                value={meeting.description}
-                disabled={pending}
-                maxLength={20000}
-                onChange={(e) =>
-                  setDraft({ ...meeting, description: e.target.value })
-                }
-              />
-            ) : (
-              <span>{meeting.description || "—"}</span>
+        {editing ? (
+          <form
+            id="meeting-details"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (canSave) save.mutate(status);
+            }}
+          >
+            <fieldset disabled={pending} className={styles.details}>
+              <label>
+                Название
+                <input
+                  required
+                  name="title"
+                  maxLength={200}
+                  value={meeting.title}
+                  onChange={(e) =>
+                    setDraft({ ...meeting, title: e.target.value })
+                  }
+                />
+              </label>
+              <Suspense fallback={<Spinner />}>
+                {assignments ? (
+                  <ScheduleFields
+                    value={meeting}
+                    options={options}
+                    onChange={(patch) => setDraft({ ...meeting, ...patch })}
+                  />
+                ) : (
+                  <Spinner />
+                )}
+              </Suspense>
+              {moved && roster.isLoading && <Spinner compact />}
+              {moved && roster.error && (
+                <p role="alert">{roster.error.message}</p>
+              )}
+              {invalidMarks && (
+                <p role="alert">
+                  У некоторых участников уже есть отметки посещаемости.
+                  Проверьте дату, команду и проект. Все отмеченные участники
+                  должны входить в новый состав.
+                </p>
+              )}
+              {invalidOwner && (
+                <p role="alert">
+                  Исполнитель задачи не входит в новый состав. Измените
+                  исполнителя или выберите «Без исполнителя».
+                </p>
+              )}
+              <label>
+                Описание
+                <textarea
+                  name="description"
+                  aria-label="Описание"
+                  value={meeting.description}
+                  maxLength={20000}
+                  onChange={(e) =>
+                    setDraft({ ...meeting, description: e.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Место проведения
+                <input
+                  name="location"
+                  value={meeting.location}
+                  maxLength={20000}
+                  placeholder="Ссылка или адрес встречи"
+                  onChange={(e) =>
+                    setDraft({ ...meeting, location: e.target.value })
+                  }
+                />
+              </label>
+            </fieldset>
+          </form>
+        ) : (
+          <>
+            <div className={styles.dateFields}>
+              <label>
+                Дата встречи
+                <input type="date" value={meeting.date} readOnly />
+              </label>
+              <label>
+                Время начала
+                <input type="time" value={meeting.start} readOnly />
+              </label>
+              {meeting.endDate !== meeting.date && (
+                <label>
+                  Дата окончания
+                  <input type="date" value={meeting.endDate} readOnly />
+                </label>
+              )}
+              <label>
+                Время окончания
+                <input type="time" value={meeting.end} readOnly />
+              </label>
+            </div>
+
+            {meeting.description && (
+              <div className={styles.description}>
+                <h2>Описание</h2>
+                {meeting.description}
+              </div>
             )}
-          </label>
+            <div className={styles.location}>
+              <h2>Место проведения</h2>
+              {/^https?:\/\//i.test(meeting.location) ? (
+                <a href={meeting.location} target="_blank" rel="noreferrer">
+                  {meeting.location}
+                </a>
+              ) : (
+                meeting.location || (!meeting.ktalk_url && "—")
+              )}
+              {meeting.ktalk_url && meeting.ktalk_url !== meeting.location && (
+                <a
+                  className={styles.room}
+                  href={meeting.ktalk_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {meeting.ktalk_url}
+                </a>
+              )}
+              {!meeting.ktalk_url && started && (
+                <button
+                  type="button"
+                  disabled={pending || dirty}
+                  onClick={() => room.mutate()}
+                >
+                  Создать комнату Контур.Толк
+                </button>
+              )}
+            </div>
+          </>
         )}
-        <div className={styles.location}>
-          <h2>Место проведения</h2>
-          {started ? (
-            <input
-              aria-label="Место проведения"
-              value={meeting.location}
-              disabled={pending}
-              maxLength={20000}
-              onChange={(e) =>
-                setDraft({ ...meeting, location: e.target.value })
-              }
-            />
-          ) : /^https?:\/\//i.test(meeting.location) ? (
-            <a href={meeting.location} target="_blank" rel="noreferrer">
-              {meeting.location}
-            </a>
-          ) : (
-            meeting.location || (!meeting.ktalk_url && "—")
-          )}
-          {meeting.ktalk_url && meeting.ktalk_url !== meeting.location && (
-            <a
-              className={styles.room}
-              href={meeting.ktalk_url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {meeting.ktalk_url}
-            </a>
-          )}
-        </div>
         <section className={styles.card}>
           <h2>
             Задачи с предыдущей встречи
-            {started && (
-              <small>
-                Отметьте выполненные. Неотмеченные задачи автоматически перейдут
-                на следующую встречу.
-              </small>
+            {editing && (
+              <small>Невыполненные задачи перейдут на следующую встречу.</small>
             )}
           </h2>
-          {toggle.error && <p role="alert">{toggle.error.message}</p>}
           <ul>
-            {current.previous_tasks.map((task) => (
+            {previous.map((task) => (
               <li key={task.id}>
-                {canEditTasks && (
+                {editing && (
                   <input
                     type="checkbox"
                     checked={task.done}
                     aria-label={task.title}
                     disabled={pending}
-                    onChange={() => toggle.mutate(task)}
+                    onChange={() =>
+                      setCompleted(
+                        task.done
+                          ? completed.filter((id) => id !== task.id)
+                          : [...completed, task.id],
+                      )
+                    }
                   />
                 )}
                 <TaskInfo task={task} />
               </li>
             ))}
-            {!current.previous_tasks.length && (
-              <li>Нет задач с прошлой встречи.</li>
-            )}
+            {!previous.length && <li>Нет задач с прошлой встречи.</li>}
           </ul>
         </section>
         <section className={styles.card}>
@@ -441,7 +603,7 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
           <ul>
             {tasks.map((task, index) => (
               <li key={task.id ?? "new-" + index}>
-                {canEditTasks && (
+                {editing && (
                   <input
                     type="checkbox"
                     checked={task.done}
@@ -458,7 +620,7 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
                   />
                 )}
                 <TaskInfo task={task} />
-                {canEditTasks && (
+                {editing && (
                   <div className={styles.taskActions}>
                     <button
                       type="button"
@@ -466,7 +628,7 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
                         pending || editingTask !== null || !!title.trim()
                       }
                       onClick={() => {
-                        setEditingTask({ index, source: meeting });
+                        setEditingTask(index);
                         setTitle(task.title);
                         setOwner(participantKey(task));
                         taskInput.current?.focus();
@@ -493,7 +655,7 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
             {!tasks.length && <li>Нет новых задач.</li>}
           </ul>
         </section>
-        {canEditTasks && (
+        {editing && (
           <form className={styles.addTask} onSubmit={addTask}>
             <input
               ref={taskInput}
@@ -517,16 +679,23 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
               onChange={(event) => setOwner(event.target.value)}
             >
               <option value="">Без исполнителя</option>
+              {!hasParticipant(owner) && (
+                <option value={owner} disabled>
+                  Вне состава
+                </option>
+              )}
               {participants.map((person) => (
                 <option key={person.key} value={person.key}>
-                  {shortName(person.full_name)} · {person.role}
+                  {person.label}
+                  {person.role !== "Куратор" &&
+                    ` · ${studentRole(person.role)}`}
                 </option>
               ))}
             </select>
             <button
               className={styles.primary}
               type="submit"
-              disabled={pending || !title.trim()}
+              disabled={pending || !title.trim() || !hasParticipant(owner)}
             >
               {editingTask === null ? "Добавить" : "Применить"}
             </button>
@@ -537,35 +706,13 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
             )}
           </form>
         )}
-        {canEditTasks && !started && dirty && (
-          <div className={styles.actions}>
-            <button
-              type="button"
-              className={styles.primary}
-              disabled={pending || invalidTask}
-              onClick={() => save.mutate(status)}
-            >
-              Сохранить задачи
-            </button>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => {
-                clearTask();
-                setDraft(null);
-              }}
-            >
-              Сбросить изменения
-            </button>
-          </div>
-        )}
-        {status !== "scheduled" && (
+        {(editing || status !== "scheduled" || meeting.minutes) && (
           <label className={styles.minutes}>
             Протокол
             <textarea
               aria-label="Протокол"
               value={meeting.minutes}
-              readOnly={!started || pending}
+              readOnly={(!editing && !live) || pending}
               maxLength={20000}
               onChange={(event) =>
                 setDraft({ ...meeting, minutes: event.target.value })
@@ -576,25 +723,25 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
         <section className={styles.card}>
           <h2>Кураторы</h2>
           <ul>
-            {meeting.curators.map((person) => (
+            {curators.map((person) => (
               <li key={person.key}>
                 <div>{person.full_name}</div>
                 {attendanceField(person)}
               </li>
             ))}
-            {!meeting.curators.length && <li>Нет назначенных кураторов.</li>}
+            {!curators.length && <li>Нет назначенных кураторов.</li>}
           </ul>
         </section>
         <section className={styles.card}>
           <h2>Студенты</h2>
           <ul>
-            {meeting.students.map((person) => (
+            {students.map((person) => (
               <li key={person.key}>
                 <div>
                   {person.full_name}
                   <small>
                     {studentRole(person.role)}
-                    {meeting.students.some(
+                    {students.some(
                       (s) =>
                         s.full_name === person.full_name &&
                         s.key !== person.key,
@@ -604,53 +751,19 @@ function MeetingDrawer({ id, onClose }: { id: number; onClose: () => void }) {
                 {attendanceField(person)}
               </li>
             ))}
-            {!meeting.students.length && <li>Состав команды не указан.</li>}
+            {!students.length && <li>Состав команды не указан.</li>}
           </ul>
         </section>
-        {started && (
+        {live && !dirty && (
           <small role="status">
-            {dirty
-              ? "Есть несохранённые изменения."
-              : "Протокол и отметки доступны всем сотрудникам. Сохраните черновик, чтобы продолжить позже."}
+            Протокол и отметки доступны всем сотрудникам. Сохраните черновик,
+            чтобы продолжить позже.
           </small>
         )}
-        {status !== "scheduled" && (
-          <div className={styles.actions}>
-            {started && (
-              <>
-                {" "}
-                <button
-                  type="button"
-                  disabled={pending || !dirty || invalidTask}
-                  onClick={() => save.mutate("inProgress")}
-                >
-                  Сохранить черновик
-                </button>
-                <button type="button" disabled={pending} onClick={close}>
-                  Закрыть
-                </button>
-              </>
-            )}
-            {started && !meeting.ktalk_url && (
-              <button disabled={pending || dirty} onClick={() => room.mutate()}>
-                Создать комнату Контур.Толк
-              </button>
-            )}
-            {deleteButton}
-          </div>
+        {!editing && status !== "scheduled" && (
+          <div className={styles.actions}>{deleteButton}</div>
         )}
       </div>
-      {editing && (
-        <MeetingDialog
-          meeting={editing}
-          editText={editText}
-          onSave={(_, row) => {
-            updateCache(row);
-            setEditing(null);
-          }}
-          onClose={() => setEditing(null)}
-        />
-      )}
     </dialog>
   );
 }

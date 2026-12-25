@@ -22,6 +22,7 @@ const initialValues = {
 export function AuthPanel({ mode }: AuthPanelProps) {
   const isRegister = mode === "register";
   const [passwordVisible, setPasswordVisible] = useState(false);
+  const [showSsoHint, setShowSsoHint] = useState(false);
   const navigate = useNavigate();
   const client = useQueryClient();
   const submit = useMutation({
@@ -68,6 +69,7 @@ export function AuthPanel({ mode }: AuthPanelProps) {
         className={styles.panel}
         onSubmit={(event) => {
           event.preventDefault();
+          setShowSsoHint(false);
           void form.handleSubmit();
         }}
       >
@@ -175,10 +177,24 @@ export function AuthPanel({ mode }: AuthPanelProps) {
           >
             {isRegister ? "Создать куратора" : "Войти"}
           </button>
-          {isRegister && (
+          {isRegister ? (
             <button type="button" onClick={() => navigate("/profile")}>
               Отмена
             </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={styles.sso}
+                disabled={submit.isPending}
+                onClick={() => setShowSsoHint(true)}
+              >
+                Войти через SSO
+              </button>
+              {showSsoHint && (
+                <p role="status">Вход через SSO пока недоступен.</p>
+              )}
+            </>
           )}
         </div>
       </form>

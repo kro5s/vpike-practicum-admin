@@ -7,7 +7,7 @@ const path = require("node:path");
 const day = "2026-12-21";
 const curator = {
   id: 1,
-  full_name: "Иван Куратор",
+  full_name: "Александровская Елена Петровна",
   system_role: "curator",
   is_active: true,
   email: "one@example.org",
@@ -56,7 +56,15 @@ let meeting = {
   location: "",
   title: "Планирование спринта",
   tasks: [],
-  previous_tasks: [],
+  previous_tasks: [
+    {
+      id: 8,
+      meeting_id: 2,
+      title: "Согласовать план",
+      done: false,
+      owner_name: null,
+    },
+  ],
   attendance: [],
   mine: true,
   ktalk_url: null,
@@ -127,8 +135,8 @@ const mock = {
   "/projects/1/overview": {
     project,
     curators: [],
-    periods: ["Декабрь"],
-    assignments: pageOf([assignment]),
+    periods: ["Январь", "Декабрь"],
+    assignments: pageOf([{ ...assignment, team_name: team.name }]),
   },
   "/teams/1/overview": {
     team,
@@ -162,6 +170,8 @@ async function handle(route) {
       await holdLists;
     if (id === "/meetings/1" && !deleted)
       return route.fulfill({ json: meeting });
+    if (id === "/teams/1/meeting-preview")
+      return route.fulfill({ json: meeting });
     if (id === "/meetings")
       return route.fulfill({ json: pageOf(deleted ? [] : [meeting]) });
     if (id === "/project-teams/1/work")
@@ -183,6 +193,8 @@ async function handle(route) {
       });
     }
     writes.push({ id, body });
+    if (id === "/auth/login")
+      return route.fulfill({ status: 403, json: { detail: "Forbidden" } });
     if (fail === id) {
       fail = "";
       return route.fulfill({ status: 503, json: { detail: "unavailable" } });
@@ -197,7 +209,15 @@ async function handle(route) {
     if (id === "/meetings/1") {
       if (body.version !== meeting.version)
         return route.fulfill({ status: 409, json: { detail: "conflict" } });
-      meeting = { ...meeting, ...body, version: meeting.version + 1 };
+      const { completed_previous_task_ids = [], ...changes } = body;
+      meeting = {
+        ...meeting,
+        ...changes,
+        version: meeting.version + 1,
+        previous_tasks: meeting.previous_tasks.filter(
+          (t) => !completed_previous_task_ids.includes(t.id),
+        ),
+      };
       meeting.tasks = meeting.tasks.map((t, i) => ({
         ...t,
         id: i + 11,
@@ -239,7 +259,10 @@ async function run() {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", handle);
   await page.addInitScript(() => {
-    if (!localStorage.getItem("vpike.token")) {
+    if (
+      location.pathname !== "/login" &&
+      !localStorage.getItem("vpike.token")
+    ) {
       localStorage.setItem("vpike.token", "synthetic");
       localStorage.setItem(
         "vpike:1:meeting:1",
@@ -270,6 +293,25 @@ async function run() {
       assert.ok(scroll <= w + 1, name + " " + scroll + " > " + w);
   };
   try {
+    await go("/login");
+    const sso = button("Войти через SSO");
+    await sso.waitFor();
+    if (process.env.CLIENT_SNAP)
+      await page.screenshot({ path: "dist/login.png" });
+    await sso.click();
+    await page.getByText("Вход через SSO пока недоступен.").waitFor();
+    assert.equal(writes.length, 0);
+    await page.locator("[name=login]").fill(curator.email);
+    await page.locator("[name=password]").fill("synthetic");
+    await button("Войти").click();
+    await page.getByRole("alert").waitFor();
+    assert.doesNotMatch(
+      await page.locator("body").innerText(),
+      /недостаточно прав|forbidden/iu,
+    );
+    assert.equal(writes.at(-1).id, "/auth/login");
+    console.log("SSO placeholder and neutral 403 message OK");
+
     mock["/pages/projects"].items[0].curator_ids = [1];
     meeting.status = "completed";
     meeting.attendance = [{ account_id: 1, present: true }];
@@ -278,11 +320,51 @@ async function run() {
     if (process.env.CLIENT_SNAP)
       await page.screenshot({ path: "dist/stats.png" });
     assert.equal(await page.locator("tbody td").nth(2).innerText(), "2");
-    await page.locator("tbody a").click();
+    await label("Период").selectOption("Декабрь");
+    const projectLink = page.getByRole("link", {
+      name: project.title,
+      exact: true,
+    });
+    const teamLink = page.getByRole("link", { name: team.name, exact: true });
+    const curatorLink = page.getByRole("link", { name: curator.full_name });
+    async function checkLinkColors(...links) {
+      const viewport = page.viewportSize();
+      for (const width of [viewport.width, 390]) {
+        await page.setViewportSize({ ...viewport, width });
+        for (const link of links) {
+          const color = () => link.evaluate((el) => getComputedStyle(el).color);
+          await page.mouse.move(0, 0);
+          assert.equal(await color(), "rgb(0, 0, 0)");
+          await link.hover();
+          assert.equal(await color(), "rgb(0, 74, 153)");
+        }
+      }
+      await page.setViewportSize(viewport);
+      await page.mouse.move(0, 0);
+    }
+    await checkLinkColors(curatorLink, projectLink, teamLink);
+    assert.equal(await teamLink.getAttribute("href"), "/teams/1?assignment=1");
+    await projectLink.click();
+    await page.getByRole("heading", { name: project.title }).waitFor();
+    assert.equal(await label("Период").inputValue(), "Декабрь");
+    await page.goBack();
+    await curatorLink.click();
     await page.getByText("Встречи 1/1").waitFor();
+    await checkLinkColors(projectLink, teamLink);
+    assert.equal(
+      await projectLink.getAttribute("href"),
+      "/projects/1?" + new URLSearchParams({ period: "Декабрь" }),
+    );
+    assert.equal(await teamLink.getAttribute("href"), "/teams/1?assignment=1");
     if (process.env.CLIENT_SNAP)
       await page.screenshot({ path: "dist/curator.png" });
     await checkWidth();
+    await teamLink.click();
+    await page.getByRole("link", { name: "Встречи и протоколы" }).waitFor();
+    assert.equal(new URL(page.url()).search, "?assignment=1");
+    console.log(
+      "Statistics links to the selected project period and assignment OK",
+    );
     mock["/pages/projects"].items[0].curator_ids = [];
     meeting.status = "scheduled";
     meeting.attendance = [];
@@ -362,12 +444,45 @@ async function run() {
     const teamUrl = page.url();
     await page.locator('td[data-label="Дата"] button').click();
     await button("Начать встречу").waitFor();
+    const createRoom = button("Создать комнату Контур.Толк");
+    assert.equal(await createRoom.count(), 0);
     assert.equal(page.url(), teamUrl);
     if (process.env.CLIENT_SNAP)
       await page.screenshot({ path: "dist/drawer.png" });
+    assert.equal(await label("Новая задача").count(), 0);
+    assert.equal(await label("Согласовать план").count(), 0);
+    const beforeEdit = writes.length;
     await button("Изменить").click();
-    await button("Изменить эту встречу").click();
-    await page.getByText("Изменить встречу").waitFor();
+    await label("Название").waitFor();
+    assert.equal(await page.locator("dialog[open]").count(), 1);
+    await label("Название").fill("Несохранённая правка");
+    await label("Согласовать план").check();
+    await label("Новая задача").fill("Не сохранять");
+    await button("Отмена").click();
+    assert.equal(writes.length, beforeEdit);
+    await button("Изменить").click();
+    assert.equal(await label("Название").inputValue(), meeting.title);
+    assert.equal(await label("Согласовать план").isChecked(), false);
+    assert.equal(await label("Новая задача").inputValue(), "");
+    await label("Время окончания").fill("00:10");
+    await page.getByText(/позже начала/).waitFor();
+    assert.ok(await button("Сохранить").isDisabled());
+    await label("Время окончания").fill("01:15");
+    await label("Описание").fill("Обзор работ");
+    await label("Место проведения").fill("Аудитория 1");
+    await label("Согласовать план").check();
+    if (process.env.CLIENT_SNAP)
+      await page.screenshot({ path: "dist/edit.png" });
+    await button("Сохранить").click();
+    await button("Начать встречу").waitFor();
+    assert.equal(writes.length, beforeEdit + 1);
+    assert.deepEqual(writes.at(-1).body.completed_previous_task_ids, [8]);
+    assert.ok(!("attendance" in writes.at(-1).body));
+    assert.equal(meeting.description, "Обзор работ");
+    assert.equal(meeting.location, "Аудитория 1");
+    assert.equal(await label("Время окончания").inputValue(), "01:15");
+    assert.equal(await label("Новая задача").count(), 0);
+    console.log("Inline edit, time validation, save and cancel OK");
     const checkDialog = async (title) => {
       const form = page.getByRole("dialog", { name: title });
       const size = await form.evaluate((el) => [
@@ -376,10 +491,6 @@ async function run() {
       ]);
       assert.deepEqual(size, [740, 338]);
     };
-    await checkDialog("Изменить встречу");
-    if (process.env.CLIENT_SNAP)
-      await page.screenshot({ path: "dist/edit.png" });
-    await page.keyboard.press("Escape");
     await button("Закрыть").click();
     assert.equal(page.url(), teamUrl);
     await go("/meetings");
@@ -389,6 +500,17 @@ async function run() {
     );
     assert.ok(nameWidth >= 200, "Too little space for meeting titles");
     await checkTimeLabels();
+    const lines = await page
+      .locator('td[data-label="Кураторы"] li a')
+      .evaluate((link) => {
+        const item = link.closest("li").getBoundingClientRect();
+        return [...link.getClientRects()].map((rect) => ({
+          top: rect.top - item.top,
+          left: rect.left - item.left,
+        }));
+      });
+    assert.ok(lines.length > 1, "The long curator name should wrap");
+    assert.ok(lines[0].top < 6 && lines.every((r) => Math.abs(r.left) < 1));
     if (process.env.CLIENT_SNAP)
       await page.screenshot({ path: "dist/calendar.png" });
     await button("Встреча").click();
@@ -403,7 +525,8 @@ async function run() {
     assert.equal(createdMeetings.length, 2);
     for (const key of ["starts_at", "ends_at"]) {
       assert.equal(
-        Date.parse(createdMeetings[1][key]) - Date.parse(createdMeetings[0][key]),
+        Date.parse(createdMeetings[1][key]) -
+          Date.parse(createdMeetings[0][key]),
         7 * 86400000,
       );
     }
@@ -425,17 +548,26 @@ async function run() {
     assert.equal(await label("Время начала").inputValue(), "00:15");
     await checkTimeLabels();
     await button("Начать встречу").click();
+    await button("Сохранить черновик").waitFor();
+    await createRoom.waitFor();
+    assert.equal(await label("Новая задача").count(), 0);
+    await button("Изменить").click();
+    assert.ok(await label("Посещение — " + curator.full_name).isDisabled());
+    await label("Новая задача").fill("Проверить");
+    await label("Исполнитель").selectOption("student:5");
+    await button("Добавить").click();
+    await button("Сохранить").click();
+    await button("Сохранить черновик").waitFor();
+    assert.equal(writes.at(-1).body.tasks[0].student_id, 5);
+    assert.ok(!("attendance" in writes.at(-1).body));
     await label("Протокол").fill("Текст");
     const names = label("Посещение — Волкова Анна");
     await names.first().check();
     assert.ok(await names.last().evaluate((el) => el.indeterminate));
     await names.last().check();
     await names.last().uncheck();
-    await label("Посещение — Иван Куратор").check();
-    await label("Посещение — Иван Куратор").uncheck();
-    await label("Новая задача").fill("Проверить");
-    await label("Исполнитель").selectOption("student:5");
-    await button("Добавить").click();
+    await label("Посещение — " + curator.full_name).check();
+    await label("Посещение — " + curator.full_name).uncheck();
     let prompts = 0;
     page.on("dialog", async (d) => {
       if (
@@ -478,16 +610,19 @@ async function run() {
     await page.locator("dialog[open]").waitFor({ state: "hidden" });
     await page.getByText("Календарь встреч").waitFor();
     assert.equal(meeting.status, "completed");
-    assert.equal(writes.at(-1).body.tasks[0].id, 11);
+    assert.equal(meeting.tasks[0].id, 11);
+    assert.ok(!("tasks" in writes.at(-1).body));
     console.log(
       "Meeting times, participants, close guards, failed and successful draft, tasks OK",
     );
     await page.setViewportSize({ width: 390, height: 844 });
     await checkWidth();
+    // Load the additional assignment before the calendar populates its shared cache.
+    mock["/project-teams"].push({ ...assignment, id: 2, project_id: 2 });
+    await go("/meetings");
     await button("Месяц").click();
     await page.getByRole("grid").waitFor();
     await checkWidth();
-    mock["/project-teams"].push({ ...assignment, id: 2, project_id: 2 });
     await button("Встреча").click();
     await page.locator("[name=team]").selectOption("1");
     await checkTimeLabels();
@@ -509,6 +644,22 @@ async function run() {
       .first()
       .click();
     assert.equal(await label("Протокол").inputValue(), "Текст");
+    assert.equal(await label("Новая задача").count(), 0);
+    await button("Изменить").click();
+    await label("Протокол").fill("Обновлённый протокол");
+    await label("Время начала").fill("00:30");
+    await button("Изменить задачу").click();
+    await label("Название задачи").fill("Проверить протокол");
+    assert.ok(await label("Посещение — " + curator.full_name).isDisabled());
+    await checkWidth();
+    await button("Сохранить").click();
+    await button("Изменить").waitFor();
+    assert.equal(meeting.tasks[0].title, "Проверить протокол");
+    assert.equal(meeting.tasks[0].id, 11);
+    assert.equal(meeting.minutes, "Обновлённый протокол");
+    assert.equal(meeting.status, "completed");
+    assert.equal(meeting.attendance.length, 3);
+    assert.ok(!("attendance" in writes.at(-1).body));
     await button("Удалить встречу").click();
     await page.locator("dialog[open]").waitFor({ state: "hidden" });
     await page.getByText("Календарь встреч").waitFor();

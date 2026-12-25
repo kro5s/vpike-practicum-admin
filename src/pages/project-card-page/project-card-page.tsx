@@ -1,6 +1,6 @@
 import { useTeams } from "../../data/teams";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AppSidebar } from "../../components/app-sidebar";
 import { AppTopbar } from "../../components/app-topbar";
 import {
@@ -23,8 +23,9 @@ export function ProjectCardPage() {
     useTeams().map((t) => [Number(t.slug), t.university]),
   );
   const [isEditing, setIsEditing] = useState(false);
-  const [period, setPeriod] = useState("");
-  const selectedPeriod = period || periods[0];
+  const [params, setParams] = useSearchParams();
+  const period = params.get("period") ?? "";
+  const selectedPeriod = periods.includes(period) ? period : periods[0];
   const rows = assignments.filter((a) => a.period_name === selectedPeriod);
   useDocumentTitle(project.name);
   return (
@@ -54,7 +55,9 @@ export function ProjectCardPage() {
                   aria-label="Период"
                   className={shared.period}
                   value={selectedPeriod}
-                  onChange={(event) => setPeriod(event.target.value)}
+                  onChange={(event) =>
+                    setParams({ period: event.target.value }, { replace: true })
+                  }
                 >
                   {periods.map((item) => (
                     <option key={item}>{item}</option>

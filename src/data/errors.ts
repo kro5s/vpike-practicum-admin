@@ -87,7 +87,6 @@ export function apiError(path: string, status: number, detail: unknown) {
       : "Не удалось создать комнату Контур.Толка. Повторите попытку позже.";
   if (status >= 500)
     return "Сервис временно недоступен. Повторите попытку позже.";
-  if (status === 403) return "Недостаточно прав для этого действия.";
   if (status === 404) return "Запись не найдена. Возможно, её уже удалили.";
   if (status === 409) {
     if (

@@ -108,8 +108,8 @@ export function useList<T>(path: string) {
   return useSuspenseQuery(listQuery<T>(path)).data;
 }
 // Lists with their own loading rows share the same cache as modal forms.
-export function useRows<T>(path: string) {
-  return useQuery({ ...listQuery<T>(path), throwOnError: true }).data;
+export function useRows<T>(path: string, enabled = true) {
+  return useQuery({ ...listQuery<T>(path), enabled, throwOnError: true }).data;
 }
 export function useRecordData<T>(path: string) {
   return useQuery({

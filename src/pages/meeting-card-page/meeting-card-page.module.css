@@ -19,13 +19,43 @@
   background: rgb(0 0 0 / 25%);
 }
 .content {
+  --inset: 24px;
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  gap: 24px;
-  padding: 24px;
+  gap: var(--inset);
+  padding: 0 var(--inset) var(--inset);
+  scroll-padding-top: 100px;
+}
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: var(--inset) 12px;
+  margin-bottom: -12px;
+  background: white;
+}
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  min-width: 0;
+}
+.details p {
+  margin: 0;
+}
+.details label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+  font-weight: 400;
+}
+.details :is(input, select, textarea):focus-visible {
+  outline: 2px solid #3360a2;
 }
 .actions,
 .titleRow {
@@ -109,7 +139,7 @@
   font-size: 14px;
   line-height: 22px;
 }
-.content input:not([type="checkbox"]),
+:where(.content) input:not([type="checkbox"]),
 .content textarea,
 .content select {
   padding: 8px 12px;
@@ -131,8 +161,23 @@
   gap: 8px;
   margin-top: 0;
 }
+.description {
+  white-space: pre-wrap;
+}
+.description h2,
 .location h2 {
   margin-bottom: 4px;
+}
+.location button {
+  display: block;
+  padding: 0;
+  border: 0;
+  color: #004a99;
+  background: none;
+  cursor: pointer;
+}
+.location button:hover {
+  text-decoration: underline;
 }
 .location a {
   color: inherit;
@@ -222,8 +267,7 @@
 }
 @media (max-width: 600px) {
   .content {
-    padding: 16px;
-    gap: 16px;
+    --inset: 16px;
   }
   .dateFields,
   .addTask {
@@ -264,12 +308,9 @@
   content: "";
   width: 12px;
   height: 12px;
-  background: url("../../assets/icons/meeting-action.svg") center/12px 12px
+  background: url("../../assets/icons/meeting-cancel.svg") center/12px 12px
     no-repeat;
   opacity: 0.7;
-}
-.menu + .menu > button::after {
-  background-image: url("../../assets/icons/meeting-cancel.svg");
 }
 .menu > button[aria-expanded="true"]::after {
   transform: rotate(180deg);
@@ -298,16 +339,11 @@
   background: #f7f9fb;
 }
 @media (max-width: 520px) {
-  .actions {
-    position: relative;
-  }
   .menu {
     position: static;
   }
   .menu > div {
     max-width: 100%;
-  }
-  .menu + .menu > div {
     left: auto;
     right: 0;
   }
